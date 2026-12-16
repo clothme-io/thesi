@@ -1,6 +1,6 @@
 import { EMPTY_CREATOR_BENEFITS } from "@/lib/brand-campaigns/types";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   draftFormFromCampaign,
   DraftCampaignEditForm,
@@ -41,8 +41,14 @@ function campaign(): BrandCampaign {
 }
 
 describe("DraftCampaignEditForm field handles", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 1, 12));
+  });
+
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
   });
 
   it("exposes stable names and updates date fields through accessible labels", async () => {

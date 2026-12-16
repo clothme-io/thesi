@@ -117,9 +117,12 @@ let campaignInvites: TestInvite[] = [];
 describe("CampaignDetailContent lifecycle buttons", () => {
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
   });
 
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 1, 12));
     updateCampaign.mockReset();
     updateCampaign.mockResolvedValue(undefined);
     updateDraftCampaign.mockReset();
