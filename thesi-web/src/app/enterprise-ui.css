@@ -1,7 +1,6 @@
 /* Visual treatment shared by the brand and creator workspaces. Keep geometry in
    the existing feature stylesheets so this layer cannot change page layouts. */
 :root {
-  --blue: #0b638d;
   --ui-border: #d8e2e9;
   --ui-border-strong: #c7d5df;
   --ui-heading: #123d56;
