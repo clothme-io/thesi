@@ -1,0 +1,263 @@
+/* Visual treatment shared by the brand and creator workspaces. Keep geometry in
+   the existing feature stylesheets so this layer cannot change page layouts. */
+:root {
+  --blue: #0b638d;
+  --ui-border: #d8e2e9;
+  --ui-border-strong: #c7d5df;
+  --ui-heading: #123d56;
+  --ui-label: #4d6476;
+  --ui-primary-hover: #0b405d;
+  --ui-focus: #2379a3;
+  --ui-surface: #f6f9fb;
+  --ui-success-bg: #e8f5ec;
+  --ui-success-ink: #176c45;
+  --ui-warning-bg: #fff4df;
+  --ui-warning-ink: #8a590c;
+}
+
+/* Navigation and page hierarchy */
+.app-shell .app-sidebar,
+.app-shell .app-topbar {
+  border-color: var(--ui-border);
+}
+
+.app-shell .app-sidebar-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.app-shell .app-sidebar-icon svg {
+  display: block;
+}
+
+.app-shell .app-sidebar-link {
+  color: #526b7d;
+}
+
+.app-shell .app-sidebar-link:hover {
+  background: var(--ui-surface);
+  color: var(--ink);
+}
+
+.app-shell .app-sidebar-link--active {
+  background: #ecf9dc;
+  color: #123d56;
+  box-shadow: inset 3px 0 0 #689f3c;
+}
+
+.app-shell .crm-subnav {
+  background: var(--ui-surface);
+  border-color: var(--ui-border);
+}
+
+.app-shell .crm-subnav-link {
+  border-color: var(--ui-border);
+}
+
+.app-shell .crm-subnav-link--active {
+  color: var(--ui-heading);
+}
+
+.app-shell .app-topbar h1,
+.app-shell .app-panel h2,
+.app-shell .crm-detail-panel h3,
+.app-shell .marketplace-panel h3,
+.app-shell .workspace-section h3,
+.app-shell .crm-list-card h3 {
+  color: var(--ui-heading);
+  letter-spacing: -0.015em;
+}
+
+.app-shell .app-stat-card span,
+.app-shell .crm-stat span,
+.app-shell .workspace-subtitle {
+  color: var(--ui-label);
+  font-weight: 600;
+}
+
+.app-shell .app-stat-card strong,
+.app-shell .crm-stat strong,
+.app-shell .crm-money,
+.app-shell .marketplace-pay-callout-value {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Cards and data surfaces */
+.app-shell :is(
+  .app-panel,
+  .app-stat-card,
+  .crm-detail-panel,
+  .crm-list-card,
+  .crm-stat,
+  .crm-table-wrap,
+  .marketplace-panel,
+  .marketplace-card,
+  .workspace-section,
+  .profile-hero,
+  .brand-creator-card,
+  .crm-brand-card,
+  .inbox-notification,
+  .crm-calendar-item,
+  .crm-task-item,
+  .settings-security
+) {
+  border-color: var(--ui-border);
+  box-shadow: 0 1px 2px rgba(15, 55, 78, 0.035);
+}
+
+.app-shell :is(.marketplace-card, .crm-brand-card, .brand-creator-card):hover {
+  border-color: #9eb7c7;
+  box-shadow: 0 6px 22px rgba(15, 55, 78, 0.075);
+}
+
+.app-shell .crm-table th {
+  background: var(--ui-surface);
+  color: var(--ui-label);
+}
+
+.app-shell .crm-table th,
+.app-shell .crm-table td {
+  border-color: var(--ui-border);
+}
+
+.app-shell .crm-table tbody tr:nth-child(even) {
+  background: #fbfcfd;
+}
+
+.app-shell .crm-table tbody tr:hover {
+  background: #f0f6f9;
+}
+
+.app-shell .brand-ugc-table th {
+  background: var(--ui-surface);
+  color: var(--ui-label);
+}
+
+.app-shell .brand-ugc-table th,
+.app-shell .brand-ugc-table td {
+  box-shadow: inset 0 -1px 0 var(--ui-border);
+}
+
+/* Statuses and secondary information */
+.app-shell :is(.crm-tag, .marketplace-badge, .inbox-message-tag, .crm-activity-type) {
+  background: #f1f5f8;
+  border-color: var(--ui-border);
+  color: var(--ui-label);
+}
+
+.app-shell :is(.crm-status--active, .marketplace-status--open, .marketplace-badge--applied) {
+  background: var(--ui-success-bg);
+  color: var(--ui-success-ink);
+}
+
+.app-shell .marketplace-status--closing_soon {
+  background: var(--ui-warning-bg);
+  color: var(--ui-warning-ink);
+}
+
+.app-shell .marketplace-status--closed {
+  background: #f1f5f8;
+  color: var(--ui-label);
+}
+
+.app-shell .profile-role-badge,
+.app-shell .crm-tab--active {
+  background: #ecf9dc;
+  color: var(--ui-heading);
+}
+
+.app-shell .inbox-contact--active {
+  border-color: #9eb7c7;
+  box-shadow: 0 2px 12px rgba(15, 55, 78, 0.06);
+}
+
+.app-shell .inbox-notification--unread {
+  border-color: #bdd4e2;
+  background: #f5fafd;
+}
+
+/* Actions and fields retain their existing dimensions and placement. */
+.app-shell .crm-btn-primary,
+.auth-page .auth-submit {
+  background: var(--ink);
+  box-shadow: 0 1px 2px rgba(15, 55, 78, 0.1);
+}
+
+.app-shell .crm-btn-primary:hover:not(:disabled),
+.auth-page .auth-submit:hover:not(:disabled) {
+  background: var(--ui-primary-hover);
+  opacity: 1;
+}
+
+.app-shell :is(.crm-btn-secondary, .crm-btn-danger, .app-sidebar-toggle, .app-sidebar-signout) {
+  border-color: var(--ui-border-strong);
+}
+
+.app-shell .crm-btn-secondary:hover:not(:disabled) {
+  background: var(--ui-surface);
+  border-color: #9eb7c7;
+}
+
+.app-shell :is(.crm-btn-primary, .crm-btn-secondary, .crm-btn-danger):disabled {
+  box-shadow: none;
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.app-shell :is(
+  .workspace-field input,
+  .workspace-field select,
+  .workspace-field textarea,
+  .crm-form-field input,
+  .crm-form-field select,
+  .crm-form-field textarea,
+  .crm-search,
+  .crm-filter,
+  .inbox-search,
+  .inbox-field input,
+  .inbox-field textarea,
+  .brand-workspace-selector input,
+  .brand-workspace-selector select
+),
+.auth-page :is(.auth-field input, .auth-field select, .auth-field textarea) {
+  border-color: var(--ui-border-strong);
+  color: var(--ui-heading);
+}
+
+.app-shell :is(.workspace-field span, .workspace-field-label, .crm-form-field label, .inbox-field span),
+.auth-page .auth-field label {
+  color: var(--ui-label);
+}
+
+.app-shell :is(a, button, input, select, textarea, [tabindex]):focus-visible,
+.auth-page :is(a, button, input, select, textarea, [tabindex]):focus-visible,
+.thesi-landing :is(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+
+.app-shell :is(input, select, textarea):focus,
+.auth-page :is(input, select, textarea):focus {
+  border-color: var(--ui-focus);
+}
+
+/* Elevated surfaces and public entry points */
+.app-shell :is(.crm-drawer, .marketplace-modal, .workspace-modal) {
+  border-color: var(--ui-border);
+  box-shadow: 0 20px 48px rgba(15, 55, 78, 0.14);
+}
+
+.auth-page .auth-card {
+  border-color: var(--ui-border);
+  box-shadow: 0 18px 46px rgba(15, 55, 78, 0.08);
+}
+
+.auth-page .auth-card h1 {
+  color: var(--ui-heading);
+}
+
+.thesi-landing .creator-btn-primary:hover,
+.site-header nav a:hover {
+  filter: brightness(0.92);
+}
