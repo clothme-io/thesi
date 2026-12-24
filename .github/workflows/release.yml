@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "deploy | rollback (git pin) | rollback-fast (rollouts undo + git pin)"
+        description: "deploy | rollback (git pin) | rollback-fast (same verified Git pin)"
         required: true
         type: choice
         options:
@@ -34,6 +34,7 @@ on:
     types: [created]
 
 env:
+  MANUAL_TAG: ${{ inputs.image_tag }}
   APP_NAME: thesi-api
   ROLLOUT_NAME: thesi-api
   ROLLOUT_NAMESPACE: apps
@@ -104,7 +105,7 @@ jobs:
             const imageTag = metadata.image_tag || '';
             const rollbackMode = metadata.rollback_mode || '';
 
-            if (!stage || !/^sha-[0-9a-f]+$/.test(imageTag)) {
+            if (!stage || !/^sha-[0-9a-f]{7,40}(-r[0-9]+-a[0-9]+)?$/.test(imageTag)) {
               core.setFailed(`Invalid release metadata: stage=${stage} image_tag=${imageTag}`);
               return;
             }
@@ -194,7 +195,24 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: sha_tag
-        run: echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+        run: echo "tag=sha-${GITHUB_SHA}-r${GITHUB_RUN_ID}-a${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+      - name: Refuse existing GHCR release tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.sha_tag.outputs.tag }}
+          IMAGES: ${{ env.IMAGE_REPOSITORY }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^sha-[a-f0-9]{40}-r[0-9]+-a[0-9]+(-dev|-prod)?$ ]] || exit 1
+          for image in $IMAGES; do
+            name=${image#ghcr.io/}
+            [[ "$name" == */* ]] || name="clothme-io/$name"
+            [[ "$name" =~ ^clothme-io/[a-z0-9_-]+$ ]] || exit 1
+            token=$(curl -fsS -u "$GITHUB_ACTOR:$GH_TOKEN" "https://ghcr.io/token?service=ghcr.io&scope=repository:$name:pull" | jq -er '.token')
+            echo "::add-mask::$token"
+            status=$(curl -sSI -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json" "https://ghcr.io/v2/$name/manifests/$TAG")
+            [[ "$status" == 404 ]] || { echo "::error::Refusing push for $name ($status)"; exit 1; }
+          done
       - name: Build image
         uses: docker/build-push-action@v5
         with:
@@ -203,18 +221,8 @@ jobs:
           target: production
           load: true
           tags: ${{ env.IMAGE_REPOSITORY }}:${{ steps.sha_tag.outputs.tag }}
-      - name: Push image with retry
-        run: |
-          IMAGE="${{ env.IMAGE_REPOSITORY }}:${{ steps.sha_tag.outputs.tag }}"
-          for attempt in 1 2 3; do
-            if docker push "$IMAGE"; then
-              exit 0
-            fi
-            echo "::warning::docker push failed for $IMAGE on attempt $attempt."
-            sleep $((attempt * 10))
-          done
-          echo "::error::docker push failed after 3 attempts for $IMAGE."
-          exit 1
+      - name: Push once (reruns get a fresh release tag)
+        run: docker push "${{ env.IMAGE_REPOSITORY }}:${{ steps.sha_tag.outputs.tag }}"
 
   bump-dev:
     needs: [test, build]
@@ -229,12 +237,15 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       image_tag: ${{ steps.tag.outputs.value }}
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - name: Resolve image tag
         id: tag
         run: |
-          if [ -n "${{ inputs.image_tag }}" ]; then
-            echo "value=${{ inputs.image_tag }}" >> "$GITHUB_OUTPUT"
+          if [ -n "$MANUAL_TAG" ]; then
+            [[ "$MANUAL_TAG" =~ ^sha-[0-9a-f]{7,40}(-r[0-9]+-a[0-9]+)?(-dev|-prod)?$ ]] || exit 1
+            echo "value=$MANUAL_TAG" >> "$GITHUB_OUTPUT"
           else
             echo "value=${{ needs.build.outputs.image_tag }}" >> "$GITHUB_OUTPUT"
           fi
@@ -252,14 +263,7 @@ jobs:
           IFS=',' read -ra OVERLAYS <<< "${{ env.OVERLAY_PATHS_DEV }}"
           for rel in "${OVERLAYS[@]}"; do
             file="infra/${rel}/kustomization.yaml"
-            python3 - "$file" "$TAG" <<'PY'
-          import re, sys
-          path, tag = sys.argv[1], sys.argv[2]
-          text = open(path, encoding="utf-8").read()
-          text = re.sub(r"newTag:\s*\S+", f"newTag: {tag}", text, count=1)
-          open(path, "w", encoding="utf-8").write(text)
-          print(f"Updated {path} -> {tag}")
-          PY
+            python3 infra/scripts/releases/pin.py pin "$file" "$TAG"
           done
 
       - name: Commit and push
@@ -340,8 +344,9 @@ jobs:
       - name: Resolve image tag
         id: tag
         run: |
-          if [ -n "${{ inputs.image_tag }}" ]; then
-            echo "value=${{ inputs.image_tag }}" >> "$GITHUB_OUTPUT"
+          if [ -n "$MANUAL_TAG" ]; then
+            [[ "$MANUAL_TAG" =~ ^sha-[0-9a-f]{7,40}(-r[0-9]+-a[0-9]+)?(-dev|-prod)?$ ]] || exit 1
+            echo "value=$MANUAL_TAG" >> "$GITHUB_OUTPUT"
           elif [ -n "${{ needs.bump-dev.outputs.image_tag }}" ]; then
             echo "value=${{ needs.bump-dev.outputs.image_tag }}" >> "$GITHUB_OUTPUT"
           else
@@ -388,7 +393,7 @@ jobs:
     steps:
       - name: Require rollback tag
         run: |
-          if [ -z "${{ inputs.image_tag }}" ]; then
+          if [ -z "$MANUAL_TAG" ]; then
             echo "::error::image_tag (known-good sha-) is required for rollback."
             exit 1
           fi
@@ -401,7 +406,7 @@ jobs:
         uses: actions/github-script@v7
         env:
           IMAGE_TAG: ${{ inputs.image_tag }}
-          ROLLBACK_MODE: ${{ inputs.action == 'rollback-fast' && 'fast' || 'git' }}
+          ROLLBACK_MODE: git
           PROD_APPROVER: ${{ vars.PROD_APPROVER }}
           RELEASE_LABEL: ${{ env.RELEASE_LABEL }}
         with:
@@ -409,7 +414,7 @@ jobs:
             const imageTag = process.env.IMAGE_TAG;
             const approver = process.env.PROD_APPROVER;
             const rollbackMode = process.env.ROLLBACK_MODE;
-            const stage = rollbackMode === 'fast' ? 'rollback-fast' : 'rollback';
+            const stage = 'rollback';
             const issue = await github.rest.issues.create({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -442,6 +447,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       image_tag: ${{ needs.parse-approval-comment.outputs.image_tag }}
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -468,14 +475,7 @@ jobs:
           IFS=',' read -ra OVERLAYS <<< "${{ env.OVERLAY_PATHS_PROD }}"
           for rel in "${OVERLAYS[@]}"; do
             file="infra/${rel}/kustomization.yaml"
-            python3 - "$file" "$TAG" <<'PY'
-          import re, sys
-          path, tag = sys.argv[1], sys.argv[2]
-          text = open(path, encoding="utf-8").read()
-          text = re.sub(r"newTag:\s*\S+", f"newTag: {tag}", text, count=1)
-          open(path, "w", encoding="utf-8").write(text)
-          print(f"Updated {path} -> {tag}")
-          PY
+            python3 infra/scripts/releases/pin.py pin "$file" "$TAG"
           done
 
       - name: Commit and push
@@ -507,6 +507,15 @@ jobs:
     if: needs.bump-prod.result == 'success'
     runs-on: ubuntu-latest
     steps:
+      - name: Read release digest locks
+        uses: actions/checkout@v4
+        with:
+          repository: clothme-io/clothme_infra_kube
+          token: ${{ secrets.INFRA_REPO_PAT }}
+          ref: main
+          path: release-lock
+          persist-credentials: false
+          sparse-checkout: scripts/releases
       - name: Setup kubectl and argo rollouts plugin
         run: |
           curl -fsSL "https://dl.k8s.io/release/$(curl -fsSL https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" -o kubectl
@@ -531,7 +540,7 @@ jobs:
         env:
           TAG: ${{ needs.bump-prod.outputs.image_tag }}
         run: |
-          EXPECTED="${{ env.IMAGE_REPOSITORY }}:$TAG"
+          EXPECTED=$(python3 release-lock/scripts/releases/pin.py expected "$IMAGE_REPOSITORY" "$TAG")
           echo "Waiting for Argo CD to apply $EXPECTED..."
           for i in $(seq 1 90); do
             CURRENT=$(kubectl get rollout "${{ env.ROLLOUT_NAME }}" -n "${{ env.ROLLOUT_NAMESPACE }}" -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)
@@ -617,6 +626,15 @@ jobs:
       needs.parse-approval-comment.outputs.stage == 'traffic-cutover'
     runs-on: ubuntu-latest
     steps:
+      - name: Read release digest locks
+        uses: actions/checkout@v4
+        with:
+          repository: clothme-io/clothme_infra_kube
+          token: ${{ secrets.INFRA_REPO_PAT }}
+          ref: main
+          path: release-lock
+          persist-credentials: false
+          sparse-checkout: scripts/releases
       - name: Setup kubectl and argo rollouts plugin
         run: |
           curl -fsSL "https://dl.k8s.io/release/$(curl -fsSL https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" -o kubectl
@@ -637,6 +655,13 @@ jobs:
           chmod 600 "$HOME/.kube/config"
           kubectl --request-timeout=20s get rollout "${{ env.ROLLOUT_NAME }}" -n "${{ env.ROLLOUT_NAMESPACE }}" -o name
 
+      - name: Match approved digest before traffic cutover
+        env:
+          TAG: ${{ needs.parse-approval-comment.outputs.image_tag }}
+        run: |
+          expected=$(python3 release-lock/scripts/releases/pin.py expected "$IMAGE_REPOSITORY" "$TAG")
+          current=$(kubectl get rollout "$ROLLOUT_NAME" -n "$ROLLOUT_NAMESPACE" -o jsonpath='{.spec.template.spec.containers[0].image}')
+          test "$current" = "$expected" || { echo "::error::Stale approval or image mismatch"; exit 1; }
       - name: Promote rollout
         run: |
           kubectl argo rollouts promote ${{ env.ROLLOUT_NAME }} -n ${{ env.ROLLOUT_NAMESPACE }}
@@ -660,6 +685,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       image_tag: ${{ needs.parse-approval-comment.outputs.image_tag }}
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -675,14 +702,7 @@ jobs:
           IFS=',' read -ra OVERLAYS <<< "${{ env.OVERLAY_PATHS_PROD }}"
           for rel in "${OVERLAYS[@]}"; do
             file="infra/${rel}/kustomization.yaml"
-            python3 - "$file" "$TAG" <<'PY'
-          import re, sys
-          path, tag = sys.argv[1], sys.argv[2]
-          text = open(path, encoding="utf-8").read()
-          text = re.sub(r"newTag:\s*\S+", f"newTag: {tag}", text, count=1)
-          open(path, "w", encoding="utf-8").write(text)
-          print(f"Updated {path} -> {tag}")
-          PY
+            python3 infra/scripts/releases/pin.py pin "$file" "$TAG"
           done
 
       - name: Commit and push
@@ -698,100 +718,6 @@ jobs:
             exit 0
           fi
           git commit -m "rollback(${{ env.APP_NAME }}): $TAG -> prod"
-          for attempt in 1 2 3; do
-            if git push origin "${{ env.INFRA_BRANCH }}"; then
-              exit 0
-            fi
-            echo "::warning::Infra push failed on attempt $attempt; rebasing onto latest ${{ env.INFRA_BRANCH }}"
-            git fetch origin "${{ env.INFRA_BRANCH }}"
-            git rebase "origin/${{ env.INFRA_BRANCH }}"
-          done
-          echo "::error::Failed to push infra changes after 3 attempts"
-          exit 1
-
-  rollback-fast-undo:
-    needs: [parse-approval-comment]
-    if: |
-      needs.parse-approval-comment.outputs.matched == 'true' &&
-      needs.parse-approval-comment.outputs.decision == 'approved' &&
-      needs.parse-approval-comment.outputs.stage == 'rollback-fast'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Setup kubectl and argo rollouts plugin
-        run: |
-          curl -fsSL "https://dl.k8s.io/release/$(curl -fsSL https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" -o kubectl
-          chmod +x kubectl
-          sudo mv kubectl /usr/local/bin/kubectl
-          curl -fsSL https://github.com/argoproj/argo-rollouts/releases/latest/download/kubectl-argo-rollouts-linux-amd64 -o kubectl-argo-rollouts
-          chmod +x kubectl-argo-rollouts
-          sudo mv kubectl-argo-rollouts /usr/local/bin/kubectl-argo-rollouts
-
-      - name: Configure prod kubeconfig
-        env:
-          PROD_KUBECONFIG: ${{ secrets.CLOTHME_PROD_KUBECONFIG }}
-        run: |
-          test -n "$PROD_KUBECONFIG" || { echo "::error::Missing production kubeconfig"; exit 1; }
-          mkdir -p "$HOME/.kube"
-          umask 077
-          printf '%s' "$PROD_KUBECONFIG" > "$HOME/.kube/config"
-          chmod 600 "$HOME/.kube/config"
-          kubectl --request-timeout=20s get rollout "${{ env.ROLLOUT_NAME }}" -n "${{ env.ROLLOUT_NAMESPACE }}" -o name
-
-      - name: Undo rollout (fast rollback)
-        run: |
-          kubectl argo rollouts undo ${{ env.ROLLOUT_NAME }} -n ${{ env.ROLLOUT_NAMESPACE }}
-          kubectl argo rollouts status ${{ env.ROLLOUT_NAME }} -n ${{ env.ROLLOUT_NAMESPACE }} --timeout 10m
-
-      - name: Verify active health
-        run: |
-          PHASE=$(kubectl get rollout ${{ env.ROLLOUT_NAME }} -n ${{ env.ROLLOUT_NAMESPACE }} -o jsonpath='{.status.phase}')
-          if [ "$PHASE" != "Healthy" ]; then
-            echo "::error::Rollout phase is $PHASE after undo"
-            exit 1
-          fi
-
-  bump-infra-after-fast-rollback:
-    needs: [rollback-fast-undo, parse-approval-comment]
-    if: needs.rollback-fast-undo.result == 'success'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          repository: clothme-io/clothme_infra_kube
-          token: ${{ secrets.INFRA_REPO_PAT }}
-          ref: ${{ env.INFRA_BRANCH }}
-          path: infra
-
-      - name: Pin git to rolled-back tag
-        env:
-          TAG: ${{ needs.parse-approval-comment.outputs.image_tag }}
-        run: |
-          IFS=',' read -ra OVERLAYS <<< "${{ env.OVERLAY_PATHS_PROD }}"
-          for rel in "${OVERLAYS[@]}"; do
-            file="infra/${rel}/kustomization.yaml"
-            python3 - "$file" "$TAG" <<'PY'
-          import re, sys
-          path, tag = sys.argv[1], sys.argv[2]
-          text = open(path, encoding="utf-8").read()
-          text = re.sub(r"newTag:\s*\S+", f"newTag: {tag}", text, count=1)
-          open(path, "w", encoding="utf-8").write(text)
-          print(f"Updated {path} -> {tag}")
-          PY
-          done
-
-      - name: Commit and push
-        working-directory: infra
-        env:
-          TAG: ${{ needs.parse-approval-comment.outputs.image_tag }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          if git diff --cached --quiet; then
-            echo "::notice::Tag already at $TAG"
-            exit 0
-          fi
-          git commit -m "rollback(${{ env.APP_NAME }}): $TAG -> prod (after fast undo)"
           for attempt in 1 2 3; do
             if git push origin "${{ env.INFRA_BRANCH }}"; then
               exit 0
@@ -833,32 +759,3 @@ jobs:
           echo "Waiting for Argo CD to sync rolled-back image (~3 min)..."
           sleep 180
           kubectl argo rollouts status ${{ env.ROLLOUT_NAME }} -n ${{ env.ROLLOUT_NAMESPACE }} --timeout 15m
-
-  prod-wait-healthy-after-fast-rollback:
-    needs: [bump-infra-after-fast-rollback]
-    if: needs.bump-infra-after-fast-rollback.result == 'success'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Setup kubectl and argo rollouts plugin
-        run: |
-          curl -fsSL "https://dl.k8s.io/release/$(curl -fsSL https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" -o kubectl
-          chmod +x kubectl
-          sudo mv kubectl /usr/local/bin/kubectl
-          curl -fsSL https://github.com/argoproj/argo-rollouts/releases/latest/download/kubectl-argo-rollouts-linux-amd64 -o kubectl-argo-rollouts
-          chmod +x kubectl-argo-rollouts
-          sudo mv kubectl-argo-rollouts /usr/local/bin/kubectl-argo-rollouts
-
-      - name: Configure prod kubeconfig
-        env:
-          PROD_KUBECONFIG: ${{ secrets.CLOTHME_PROD_KUBECONFIG }}
-        run: |
-          test -n "$PROD_KUBECONFIG" || { echo "::error::Missing production kubeconfig"; exit 1; }
-          mkdir -p "$HOME/.kube"
-          umask 077
-          printf '%s' "$PROD_KUBECONFIG" > "$HOME/.kube/config"
-          chmod 600 "$HOME/.kube/config"
-          kubectl --request-timeout=20s get rollout "${{ env.ROLLOUT_NAME }}" -n "${{ env.ROLLOUT_NAMESPACE }}" -o name
-
-      - name: Confirm rollout healthy after fast rollback
-        run: |
-          kubectl argo rollouts status ${{ env.ROLLOUT_NAME }} -n ${{ env.ROLLOUT_NAMESPACE }} --timeout 10m
