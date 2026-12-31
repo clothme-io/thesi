@@ -1,0 +1,52 @@
+name: Thesi sandbox configuration (dev only)
+on:
+  workflow_dispatch:
+
+permissions: {}
+concurrency: thesi-dev-stripe
+jobs:
+  configure-dev:
+    if: github.repository == 'clothme-io/thesi' && github.ref == 'refs/heads/main' && github.actor == 'clothme-io' && github.triggering_actor == 'clothme-io'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify sandbox identity and update Thesi API in dev
+        env:
+          DEV_CONFIG: ${{ secrets.CLOTHME_DEV_KUBECONFIG }}
+          STRIPE_SECRET_KEY: ${{ secrets.THESI_DEV_STRIPE_SECRET_KEY }}
+          STRIPE_PUBLISHABLE_KEY: ${{ secrets.THESI_DEV_STRIPE_PUBLISHABLE_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.THESI_DEV_STRIPE_WEBHOOK_SECRET }}
+          STRIPE_CONNECT_WEBHOOK_SECRET: ${{ secrets.THESI_DEV_STRIPE_CONNECT_WEBHOOK_SECRET }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          export KUBECONFIG="$RUNNER_TEMP/thesi-dev"
+          trap 'rm -f "$KUBECONFIG"' EXIT
+          printf %s "$DEV_CONFIG" > "$KUBECONFIG"
+          unset DEV_CONFIG
+          test "$(kubectl get namespace apps -o jsonpath='{.metadata.uid}')" = 7bece2a7-3a69-422d-8b94-059d65f8ab0c
+          python3 - <<'PY'
+          import base64, http.client, json, os, subprocess
+          platform = 'acct_1UsYVBDbE7fao21X'
+          excluded = 'acct_1RbNHj2MTU3dzEo2'
+          data = {key:os.environ.pop(key) for key in (
+              'STRIPE_SECRET_KEY','STRIPE_PUBLISHABLE_KEY',
+              'STRIPE_WEBHOOK_SECRET','STRIPE_CONNECT_WEBHOOK_SECRET')}
+          assert data['STRIPE_SECRET_KEY'].startswith('sk_test_')
+          assert data['STRIPE_PUBLISHABLE_KEY'].startswith('pk_test_')
+          assert all(data[k].startswith('whsec_') for k in data if k.endswith('WEBHOOK_SECRET'))
+          assert len(set(data.values())) == 4
+          conn = http.client.HTTPSConnection('api.stripe.com', timeout=15)
+          conn.request('GET','/v1/account',headers={'Authorization':'Bearer '+data['STRIPE_SECRET_KEY']})
+          res = conn.getresponse()
+          assert res.status == 200 and json.load(res)['id'] == platform
+          data.update(STRIPE_PLATFORM_ACCOUNT_ID=platform, THESI_STRIPE_ACCOUNT_ID=platform,
+                      CLOTHME_STRIPE_ACCOUNT_ID=excluded)
+          patch = json.dumps({'data':{k:base64.b64encode(v.encode()).decode() for k,v in data.items()}})
+          result = subprocess.run(['kubectl','-n','apps','patch','secret','thesi-api-secrets',
+              '--type=merge','--patch-file=/dev/stdin'],input=patch,text=True,capture_output=True)
+          if result.returncode:
+              raise RuntimeError('Dev secret update failed')
+          PY
+          kubectl -n apps patch rollout thesi-api --type merge -p "{\"spec\":{\"restartAt\":\"$(date -u +%FT%TZ)\"}}"
