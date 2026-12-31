@@ -19,7 +19,7 @@ export function workspaceForRequest(
   method: string = 'GET',
 ): string | undefined {
   if (user.role !== 'brand') return undefined;
-  if (!/^\/api\/(commission-settlement|campaign-funding|commission-earnings|campaigns|marketplace|profile|inbox|creators|billing|invites\/campaign)(\/|\?|$)/.test(path)) return undefined;
+  if (!/^\/api\/(social\/campaigns|commission-settlement|campaign-funding|commission-earnings|campaigns|marketplace|profile|inbox|creators|billing|invites\/campaign)(\/|\?|$)/.test(path)) return undefined;
   const selected = selectedWorkspace(user.id);
   if (!selected && !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase())) {
     throw new Error('Choose a brand before saving changes.');

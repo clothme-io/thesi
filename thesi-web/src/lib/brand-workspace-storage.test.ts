@@ -20,7 +20,7 @@ describe('brand selection boundaries', () => {
     expect(brandStorageKey('profile')).not.toContain(first);
     expect(brandStorageKey('profile')).not.toContain(second);
   });
-  it.each(['/api/campaigns', '/api/campaigns/id/files', '/api/marketplace/listings/id', '/api/profile/brand/logo', '/api/inbox', '/api/creators/id/favorite', '/api/billing', '/api/invites/campaign?campaignId=id'])('adds selection to %s', path => {
+  it.each(['/api/social/campaigns/id/content', '/api/campaigns', '/api/campaigns/id/files', '/api/marketplace/listings/id', '/api/profile/brand/logo', '/api/inbox', '/api/creators/id/favorite', '/api/billing', '/api/invites/campaign?campaignId=id'])('adds selection to %s', path => {
     selectWorkspace(user.id, second);
     expect(workspaceForRequest(path, user)).toBe(second);
   });

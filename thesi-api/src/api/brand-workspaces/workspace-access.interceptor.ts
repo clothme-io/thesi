@@ -22,8 +22,10 @@ export class WorkspaceAccessInterceptor implements NestInterceptor {
       throw new BadRequestException('Invalid workspace identifier');
     }
     const controller = context.getClass().name;
+    const campaignPosts = controller === 'SocialController' &&
+      ['listCampaignContent', 'refreshCampaignContent', 'detachCampaignContent'].includes(context.getHandler().name);
     const enabled = this.config.get('BRAND_WORKSPACE_ACCESS_ENABLED') === true;
-    if (!enabled || req.user?.role !== 'brand' || !WORKSPACE_CONTROLLERS.has(controller)) {
+    if (!enabled || req.user?.role !== 'brand' || (!campaignPosts && !WORKSPACE_CONTROLLERS.has(controller))) {
       if (selected !== undefined) throw new BadRequestException('Workspace selection is unavailable for this request');
       return next.handle();
     }
@@ -33,8 +35,8 @@ export class WorkspaceAccessInterceptor implements NestInterceptor {
     const mutation=!['GET','HEAD','OPTIONS'].includes(req.method);
     if(access.role!=='owner'){
       const allowed=new Set(['CampaignsController','CampaignContentReviewController','MarketplaceController','InvitesController','InboxController','CreatorsController','ProfilesController','CommissionEarningsController']);
-      if(!allowed.has(controller))throw new ForbiddenException('Only the account owner can manage campaign funds and payments');
-      if(mutation && !new Set(['CampaignsController','CampaignContentReviewController','MarketplaceController','InvitesController','InboxController','CreatorsController']).has(controller))throw new ForbiddenException('Only the owner can change brand settings');
+      if(!campaignPosts && !allowed.has(controller))throw new ForbiddenException('Only the account owner can manage campaign funds and payments');
+      if(mutation && !campaignPosts && !new Set(['CampaignsController','CampaignContentReviewController','MarketplaceController','InvitesController','InboxController','CreatorsController']).has(controller))throw new ForbiddenException('Only the owner can change brand settings');
     }
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && access.role === 'viewer') {
       throw new ForbiddenException('Workspace is read-only');

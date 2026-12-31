@@ -1,3 +1,4 @@
+import { workspaceFilter } from '../brand-workspaces/workspace-context';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -407,6 +408,7 @@ export class PostgresSocialRepository implements SocialRepository {
         and(
           eq(schema.campaign.id, campaignId),
           eq(schema.campaign.ownerUserId, ownerUserId),
+          workspaceFilter(schema.campaign),
         ),
       )
       .limit(1);

@@ -1,3 +1,4 @@
+import { workspaceHeaders } from "@/lib/workspace-proxy";
 import { NextResponse } from "next/server";
 import { backendApiUrl, getBackendBaseUrl } from "@/lib/backendApi";
 
@@ -18,6 +19,7 @@ export async function proxySocial(
     const init: RequestInit = {
       method,
       headers: {
+        ...(backendPath.startsWith("/social/campaigns/") ? workspaceHeaders(request) : {}),
         ...(method !== "GET" ? { "Content-Type": "application/json" } : {}),
         ...(authorization ? { Authorization: authorization } : {}),
       },

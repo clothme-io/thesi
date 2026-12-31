@@ -18,15 +18,17 @@ const v=p=>vr(path.resolve(root,'../vendor-api/dist',p));
 const {Pool}=require('pg'),{drizzle}=require('drizzle-orm/node-postgres');
 const {Test}=require('@nestjs/testing'),{ConfigService}=require('@nestjs/config'),{JwtService}=require('@nestjs/jwt');
 const {ValidationPipe}=require('@nestjs/common');
-const names=['thesi','catalog'].map(p=>`identity_test_${p}_${randomBytes(6).toString('hex')}`);
+const lifecycle=process.argv.includes('--lifecycle');
+const names=['thesi','catalog',...(lifecycle?['commerce']:[])].map(p=>`identity_test_${p}_${randomBytes(6).toString('hex')}`);
 const options={host:'127.0.0.1',port:5844,user:'demo',password:'demo-local-only'};
 const admin=new Pool({...options,database:'postgres'}),pools=[],apps=[];
 const id=n=>`${String(n).padStart(8,'0')}-3333-4333-8333-333333333333`;
 const key='local-only-identity-key-000000000000000000';
 const values={MERCHANT_SSO_ENABLED:true,THESI_SSO_ENABLED:true,MERCHANT_LINKING_ENABLED:true,BRAND_WORKSPACES_ENABLED:true,BRAND_WORKSPACE_ACCESS_ENABLED:true,MULTI_BRAND_ENABLED:true,AUTH_FORCE_PASSWORD_CHANGE:false,JWT_SECRET:'local-only-http-test-token-secret',JWT_EXPIRATION:'15m',JWT_REFRESH_EXPIRATION:'7d',MERCHANT_IDENTITY_SERVICE_KEY:key,THESI_IDENTITY_SERVICE_KEY:key,THESI_API_URL:'http://127.0.0.1:5013',MERCHANT_API_URL:'http://127.0.0.1:5031',THESI_WEB_URL:'http://127.0.0.1:3013',MERCHANT_HUB_URL:'http://127.0.0.1:3040'};
-const productMode=process.argv.includes('--products');
+const productMode=lifecycle||process.argv.includes('--products');
 if(productMode)Object.assign(values,{CAMPAIGN_PRODUCTS_ENABLED:true,CAMPAIGN_MULTI_PRODUCTS_ENABLED:true,THESI_PRODUCTS_ENABLED:true,MERCHANT_CATALOG_SERVICE_KEY:key,THESI_CATALOG_SERVICE_KEY:key});
 if(process.argv.includes('--rules'))values.COMMISSION_RULES_ENABLED=true;
+if(lifecycle)Object.assign(values,{CAMPAIGN_FUNDING_ENABLED:true,CREATOR_TRACKING_ENABLED:true,CREATOR_LINKS_ENABLED:true,COMMISSION_EARNINGS_ENABLED:true,CLOTHME_DEFERRED_LINKS_ENABLED:true,CLOTHME_AIRBRIDGE_APP_NAME:'clothme-test',CLOTHME_AIRBRIDGE_CHANNEL:'creator',ATTRIBUTION_SERVICE_KEY:key,THESI_ATTRIBUTION_SERVICE_KEY:key,EARNINGS_SERVICE_KEY:key,THESI_EARNINGS_SERVICE_KEY:key});
 const cfg=new ConfigService(values);
 const hash=s=>createHash('sha256').update(s).digest('base64url');
 async function request(origin,route,body,token,expected=201,headers={}){
@@ -38,7 +40,7 @@ try{
  for(let i=0;i<names.length;i++){
   await admin.query(`CREATE DATABASE ${names[i]}`);
   const pool=new Pool({...options,database:names[i]});pools.push(pool);
-  const dir=path.resolve(root,`../clothme-db/databases/${i?'catalog':'thesi'}/sql`);
+  const dir=path.resolve(root,`../clothme-db/databases/${i===2?'commerce':i?'catalog':'thesi'}/sql`);
   for(const file of (await readdir(dir)).filter(f=>/^V\d+__.*\.sql$/.test(f)).sort((a,b)=>+a.match(/^V(\d+)/)[1]-+b.match(/^V(\d+)/)[1])){
    try{await pool.query(await readFile(path.join(dir,file),'utf8'));}catch(e){throw new Error(`${file}: ${e.message}`);}
   }
@@ -85,8 +87,9 @@ try{
  const login=new MerchantLoginService(db,cfg,access,auth),workspaces=new BrandWorkspacesService(db,cfg,access);
  const products=new CampaignProductsService(db,cfg);
  const forbiddenAdapter=new Proxy({}, {get:()=>()=>{throw new Error('External payment/storage calls are prohibited in this identity test');}});
- const campaigns=new CampaignsService(new PostgresCampaignRepository(db),forbiddenAdapter,forbiddenAdapter,forbiddenAdapter,forbiddenAdapter,forbiddenAdapter,undefined,products);
- const tm=await Test.createTestingModule({controllers:[CampaignsController,MerchantLoginController,MerchantLoginInternalController,AuthController,OnboardingController,BrandWorkspacesController],providers:[{provide:CampaignsService,useValue:campaigns},{provide:CampaignProductsService,useValue:products},{provide:ConfigService,useValue:cfg},{provide:JwtService,useValue:jwt},{provide:MerchantAccessService,useValue:access},{provide:MerchantLoginService,useValue:login},{provide:AuthService,useValue:auth},{provide:BrandWorkspacesService,useValue:workspaces},MerchantIdentityGuard,JwtAuthGuard]}).compile();
+ const flow=lifecycle?(await import('./verify-product-lifecycle.mjs')).setup({root,t,require,pg,db,cfg,jwt,products,commerce:pools[2],th,id}):null;
+ const campaigns=new CampaignsService(new PostgresCampaignRepository(db),forbiddenAdapter,forbiddenAdapter,forbiddenAdapter,forbiddenAdapter,flow?.invites??forbiddenAdapter,undefined,products,flow?.funding);
+ const tm=await Test.createTestingModule({controllers:[...(flow?.controllers??[]),CampaignsController,MerchantLoginController,MerchantLoginInternalController,AuthController,OnboardingController,BrandWorkspacesController],providers:[...(flow?.providers??[]),{provide:CampaignsService,useValue:campaigns},{provide:CampaignProductsService,useValue:products},{provide:ConfigService,useValue:cfg},{provide:JwtService,useValue:jwt},{provide:MerchantAccessService,useValue:access},{provide:MerchantLoginService,useValue:login},{provide:AuthService,useValue:auth},{provide:BrandWorkspacesService,useValue:workspaces},MerchantIdentityGuard,JwtAuthGuard]}).compile();
  const ta=tm.createNestApplication({logger:false});apps.push(ta);ta.setGlobalPrefix('v1');ta.enableCors();ta.useGlobalPipes(new ValidationPipe({whitelist:true,forbidNonWhitelisted:true,transform:true}));ta.useGlobalInterceptors(new WorkspaceAccessInterceptor(cfg,workspaces));await ta.listen(5013,'127.0.0.1');
  const owner=await vendors.register({id:id(1),email:'owner@merchant.example.test',passwordHash:await passwords.hash('Local-demo-only-2026!'),companyName:'Local Merchant',firstName:'Morgan',lastName:'Owner',country:'Canada',countryCode:'CA'});
  const brandA=await brands.create({vendorId:owner.id,name:'Demo Linen'}),brandB=await brands.create({vendorId:owner.id,name:'Demo Denim'});
@@ -111,7 +114,7 @@ try{
  const existingSession=await th('auth/signin',{email:'existing@merchant.example.test',password:'Local-demo-only-2026!'},undefined,200);
  assert.equal(existingSession.user.id,existingSignup.user.id);assert.equal(jwt.verify(existingSession.accessToken).merchantSessionId,undefined);
  const existingWorkspace=(await th('brand-workspaces',undefined,existingSession.accessToken,200))[0].id;
- const historicalCampaign=await th('campaigns',{name:'Existing agreement history',campaignType:'experience',status:'draft',payment:{model:'flat_rate'},postToMarketplace:false},existingSession.accessToken);
+ const historicalCampaign=await th('campaigns/drafts',{name:'Existing agreement history',campaignType:'experience',status:'draft',payment:{model:'flat_rate'},postToMarketplace:false},existingSession.accessToken);
  const existingVendor=await vendors.register({email:'existing@merchant.example.test',passwordHash:await passwords.hash('Local-demo-only-2026!'),companyName:'Existing Merchant',firstName:'Existing',lastName:'Owner',country:'Canada',countryCode:'CA'});
  const existingBrand=await brands.create({vendorId:existingVendor.id,name:'Existing Merchant brand'});
  const existingProof=await handoff(await tokens.issueAccessToken({vendorId:existingVendor.id,actor:'owner'}),existingBrand.id);
@@ -132,23 +135,24 @@ try{
  const second=await th('merchant-login/finish',await handoff(ownerToken,brandB.id));
  assert.equal(first.user.id,second.user.id);assert.notEqual(first.workspaceId,second.workspaceId);
  if(productMode){const {verifyProducts}=await import('./verify-campaign-products-http.mjs');await verifyProducts({catalog,pg,session:second,brand:brandB,vendorId:owner.id,th,id,browser:process.argv.includes('--product-browser')});}
+ if(flow)await flow.verify({first,second,owner,brandB});
  const staffSession=await th('merchant-login/finish',await handoff(staffToken,brandA.id));
  assert.notEqual(staffSession.user.id,first.user.id);
  const staffBrands=await th('brand-workspaces',undefined,staffSession.accessToken,200);
  assert.deepEqual(staffBrands.map(b=>b.id),[first.workspaceId]);assert.equal(staffBrands[0].role,'member');
  const draft={name:'Staff-created draft',campaignType:'experience',status:'draft',payment:{model:'flat_rate'},postToMarketplace:false};
- const staffCampaign=await th('campaigns',draft,staffSession.accessToken);
+ const staffCampaign=await th('campaigns/drafts',draft,staffSession.accessToken);
  assert.equal((await pg.query('SELECT owner_user_id FROM thesi.campaign WHERE id=$1',[staffCampaign.id])).rows[0].owner_user_id,first.user.id);
  assert.equal((await th('campaigns',undefined,staffSession.accessToken,200)).campaigns.length,1);
  await th(`campaigns/${staffCampaign.id}`,undefined,second.accessToken,404);
  await th('campaigns',undefined,staffSession.accessToken,403,{'x-thesi-workspace-id':second.workspaceId});
  await th(`campaigns/${staffCampaign.id}/pay-platform-fee`,{},staffSession.accessToken,403);
- assert.equal((await pg.query("SELECT actor_user_id FROM thesi.merchant_workspace_audit WHERE controller='CampaignsController' AND handler='create'")).rows[0].actor_user_id,staffSession.user.id);
+ assert.equal((await pg.query("SELECT actor_user_id FROM thesi.merchant_workspace_audit WHERE controller='CampaignsController' AND handler='saveDraft' AND actor_user_id=$1",[staffSession.user.id])).rows[0].actor_user_id,staffSession.user.id);
  const dummy=await th('merchant-login/begin',{state:'s'.repeat(43),challenge:hash('v'.repeat(43))});
  await vendor('thesi/signin/authorize',{requestId:new URLSearchParams(new URL(dummy.url).hash.slice(1)).get('requestId'),brandId:brandB.id},staffToken,403);
  await catalog.query("UPDATE catalog.staff_grant SET ended_at=now() WHERE staff_user_id=$1 AND scope='thesi:write' AND ended_at IS NULL",[employee.id]);
  assert.equal((await th('brand-workspaces',undefined,staffSession.accessToken,200))[0].role,'viewer');
- await th('campaigns',draft,staffSession.accessToken,403);
+ await th('campaigns/drafts',draft,staffSession.accessToken,403);
  assert.equal((await th('campaigns',undefined,staffSession.accessToken,200)).campaigns.length,1);
  const refreshed=await th('auth/refresh',{refreshToken:first.refreshToken},undefined,200);
  assert.equal(jwt.verify(refreshed.accessToken).merchantSessionId,jwt.verify(first.accessToken).merchantSessionId);

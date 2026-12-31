@@ -236,6 +236,9 @@ export class CampaignsService {
       status: 'draft',
       postToMarketplace: dto.postToMarketplace ?? false,
     });
+    if (input.merchantProductId || input.merchantProducts?.length) {
+      await this.products?.prepare(userId, input);
+    }
     const campaign = await this.campaigns.create(userId, input);
     this.analytics?.track(
       'campaign_draft_created',
@@ -338,6 +341,12 @@ export class CampaignsService {
       },
       existing,
     );
+    // Draft writes skip launch validation, but selected catalog data is server-owned.
+    if (input.merchantProductId || input.merchantProducts?.length ||
+        existing.payment.promotedProduct || existing.payment.promotedProducts?.length) {
+      const locked = await this.funding?.hasDepositRecord(campaignId);
+      await this.products?.prepare(userId, input, existing, !!locked);
+    }
     const campaign = await this.campaigns.update(userId, campaignId, input);
     if (!campaign) {
       throw new NotFoundException('Campaign not found');

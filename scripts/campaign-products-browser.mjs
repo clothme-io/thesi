@@ -15,7 +15,7 @@ export async function runProductBrowser({session,pg}){
   await page.evaluate(session=>{localStorage.setItem('thesi_auth_session',JSON.stringify({...session,user:{...session.user,onboardingCompleted:true,onboardingStep:'completed'}}));sessionStorage.setItem(`thesi_workspace:${session.user.id}`,session.workspaceId);},session);
   await page.goto('http://127.0.0.1:3013/app/campaigns/new');
   await page.locator('[name="campaignName"]').fill('Browser multi-product commission');
-  await page.getByTestId('campaign-payment-model-select').selectOption('commission');
+  await page.getByTestId('campaign-payment-model-select').selectOption('product_commission');
   await page.getByRole('checkbox',{name:'Linen shirt — Demo Denim'}).check();
   await page.getByRole('checkbox',{name:'Denim trousers — Demo Denim'}).check();
   await page.getByRole('group',{name:'Linen shirt — Demo Denim'}).getByRole('checkbox',{name:'Blue / L — $35.00'}).uncheck();
@@ -29,7 +29,7 @@ export async function runProductBrowser({session,pg}){
     await page.locator('[name=commissionReviewDays]').fill('45');
     await page.locator('[name=commissionPayoutFrequency]').selectOption('weekly');
   }
-  const response=page.waitForResponse(r=>r.url().endsWith('/api/campaigns')&&r.request().method()==='POST');
+  const response=page.waitForResponse(r=>r.url().endsWith('/api/campaigns/drafts')&&r.request().method()==='POST');
   await page.getByRole('button',{name:'Save draft',exact:true}).first().click();
   const r=await response;const body=await r.json();assert.equal(r.status(),201,JSON.stringify(body));
   const saved=body.data??body;

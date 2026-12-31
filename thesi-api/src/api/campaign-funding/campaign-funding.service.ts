@@ -70,6 +70,14 @@ export class CampaignFundingService
     if (!c) throw new NotFoundException('Campaign not found');
     return c;
   }
+  async hasDepositRecord(campaignId: string): Promise<boolean> {
+    if (this.config.get('CAMPAIGN_FUNDING_ENABLED') !== true) return false;
+    const result = await this.db.execute(sql`
+      SELECT 1 FROM thesi.campaign_base_fund WHERE campaign_id=${campaignId}::uuid
+    `);
+    return result.rows.length > 0;
+  }
+
   async beforeSave(input: any, id?: string) {
     if (!isAttributedCommissionPayment(input.payment)) return;
     if (
