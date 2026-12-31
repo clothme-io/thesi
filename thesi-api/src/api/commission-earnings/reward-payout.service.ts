@@ -225,6 +225,8 @@ export class RewardPayoutService {
             customer: op.customer_id,
             payment_method: op.method_id,
             payment_method_types: ['card'],
+            // The ledger needs the destination transfer ID at confirmation.
+            capture_method: 'automatic',
             confirm: true,
             off_session: true,
             transfer_data: { destination: op.destination },
@@ -234,6 +236,11 @@ export class RewardPayoutService {
           { idempotencyKey: 'thesi-reward:' + op.id },
         );
     } catch (error) {
+      if (
+        error instanceof Stripe.errors.StripeError &&
+        error.code === 'idempotency_key_in_use'
+      )
+        return { state: 'pending' };
       if (error instanceof Stripe.errors.StripeCardError)
         return this.review(op);
       throw new ServiceUnavailableException(
@@ -251,13 +258,8 @@ export class RewardPayoutService {
       pi.transfer_data?.destination !== op.destination
     )
       return this.review(op);
-    if (pi.status !== 'succeeded') {
-      if (pi.status !== 'processing') return this.review(op);
-      await this.db.execute(
-        sql`UPDATE thesi.reward_payout SET intent_id=${pi.id},updated_at=now() WHERE id=${op.id}::uuid AND state='pending'`,
-      );
-      return { state: 'pending' };
-    }
+    if (pi.status === 'processing') return this.pending(op, pi.id);
+    if (pi.status !== 'succeeded') return this.review(op);
     const ch = pi.latest_charge;
     if (
       !ch ||
@@ -269,10 +271,12 @@ export class RewardPayoutService {
       !ch.captured ||
       ch.amount_refunded ||
       ch.disputed ||
-      pi.amount_received !== op.amount_cents ||
-      typeof ch.transfer !== 'string'
+      pi.amount_received !== op.amount_cents
     )
       return this.review(op);
+    // Older async captures can succeed before Stripe attaches the transfer.
+    if (!ch.transfer) return this.pending(op, pi.id);
+    if (typeof ch.transfer !== 'string') return this.review(op);
     const updated = await this.db.execute(
       sql`UPDATE thesi.reward_payout SET intent_id=${pi.id},charge_id=${ch.id},transfer_id=${ch.transfer},state='transferred',updated_at=now() WHERE id=${op.id}::uuid AND state='pending' RETURNING state`,
     );
@@ -285,6 +289,16 @@ export class RewardPayoutService {
         ).rows[0].state,
       };
     return { state: 'transferred' };
+  }
+  private async pending(op: Operation, intent: string) {
+    const result = await this.db.execute(
+      sql`UPDATE thesi.reward_payout SET intent_id=${intent},updated_at=now() WHERE id=${op.id}::uuid AND state='pending' RETURNING state`,
+    );
+    if (result.rows.length) return { state: 'pending' };
+    const current = await this.db.execute(
+      sql`SELECT state FROM thesi.reward_payout WHERE id=${op.id}::uuid`,
+    );
+    return { state: current.rows[0].state };
   }
   private async review(op: Operation) {
     await this.db.execute(
