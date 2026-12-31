@@ -4,7 +4,7 @@ Status: test-key wiring is in place. Campaign funding and commission settlement 
 
 ## Recommended platform
 
-Use ClothME's existing Stripe platform account for Thesi, under the confirmed shared legal entity. Use Stripe Connect Express for creator payouts. Thesi and Commerce must independently verify the same `acct_...` platform ID; a different account blocks commission settlement and campaign funding now verifies its configured platform ID before provider operations.
+Use only the dedicated Thesi Stripe sandbox. Do not copy ClothME keys, customers, cards or connected accounts. Set THESI_STRIPE_ACCOUNT_ID and STRIPE_PLATFORM_ACCOUNT_ID to the same Thesi sandbox ID. Set CLOTHME_STRIPE_ACCOUNT_ID only as an exclusion check. Startup verifies the authenticated platform before enabling rewards.
 
 - Brands pay the Thesi platform account.
 - Creators onboard with Stripe Express connected accounts.
@@ -13,12 +13,12 @@ Use ClothME's existing Stripe platform account for Thesi, under the confirmed sh
 
 Thesi does not charge a recurring Brand Pro subscription. Brand cards are used for approved campaign base deposits. The former local plan-invoice action was removed because it could mark an invoice paid without a Stripe charge. Existing invoice records remain available for historical review; campaign funding status is shown on each campaign.
 
-Use separate charges and transfers for campaign base deposits, creator base releases and commission settlement. This keeps Thesi in control of review windows, refund holds, multi-creator payouts and immutable ledger records.
+Campaign base deposits use separate charges and transfers. For eligible sales and installs the workspace owner confirms each reward, charging the brand’s saved Thesi card with a destination charge. Commerce supplies sale evidence only. The creator receives the full reward on Connect and Thesi bears processing fees. A transfer does not confirm bank receipt. Review failed, disputed, refunded, reversed or changed payments before taking any further action. No automatic clawback is performed.
 
 ## Keys to add
 
 Use **test mode** (`sk_test_`, `pk_test_`). Do not put live keys here yet.
-Verify that the test secret key resolves to the configured `STRIPE_PLATFORM_ACCOUNT_ID` in Stripe before enabling funding. A live dashboard account ID and a sandbox account ID may differ; do not replace one with the other based on the dashboard URL alone. Verify Commerce's test key and platform ID independently against the same intended platform.
+Verify that the test secret key resolves to the configured `STRIPE_PLATFORM_ACCOUNT_ID` in Stripe before enabling funding. A live dashboard account ID and a sandbox account ID may differ; do not replace one with the other based on the dashboard URL alone.
 
 ### Local
 
@@ -52,14 +52,7 @@ For Connect onboarding in dev, set API `THESI_WEB_URL=https://dv-app.get-thesi.c
 
 `CAMPAIGN_FUNDING_ENABLED` and `COMMISSION_SETTLEMENT_ENABLED` stay `false`. Creator payouts UI is on (`NEXT_PUBLIC_CREATOR_PAYOUTS_ENABLED=true`); Connect still no-ops until `STRIPE_SECRET_KEY` is set on the API.
 
-For later settlement only:
-
-```sh
-COMMERCE_SETTLEMENT_API_URL=https://...
-COMMERCE_SETTLEMENT_SERVICE_KEY=...
-SETTLEMENT_PLATFORM_ACCOUNT_ID=$STRIPE_PLATFORM_ACCOUNT_ID
-SETTLEMENT_OPERATOR_USER_IDS=...
-```
+Keep the legacy Commerce settlement, combined balance and auto-settlement flags off. Install clothme-db V51 and the Customer API payment evidence changes via GitHub before testing sale rewards. Use a dedicated Stripe CLI profile for Thesi when forwarding sandbox events.
 
 The API rejects card setup if its secret and publishable keys have different test/live modes. Existing `cus_local_` customer IDs are replaced on first use after Stripe is configured; IDs from a different Stripe mode are replaced when Stripe reports that customer missing.
 
@@ -96,10 +89,8 @@ Stripe sends connected-account `account.updated` events only to a separate Conne
 5. Add a brand Stripe payment method through brand billing settings.
 6. Enable `CAMPAIGN_FUNDING_ENABLED=true` in dev.
 7. Test a base-plus-commission campaign deposit, release and unused-slot refund.
-8. Keep `COMMISSION_SETTLEMENT_ENABLED=false` until Customer API settlement wiring and Stripe platform-account checks pass.
-9. Enable `COMMISSION_SETTLEMENT_ENABLED=true` in dev and test manual line settlement.
-10. Enable `COMMISSION_SETTLEMENT_COMBINED_BALANCE_ENABLED=true` only after manual settlement passes.
-11. Enable `COMMISSION_SETTLEMENT_AUTO_ENABLED=true` only after manual and combined-balance evidence passes.
+8. Enable COMMISSION_EARNINGS_ENABLED and THESI_REWARD_PAYOUTS_ENABLED on the test API, then NEXT_PUBLIC_COMMISSION_EARNINGS_ENABLED and NEXT_PUBLIC_THESI_REWARD_PAYOUTS_ENABLED in the test web build.
+9. Verify a sale and an install, duplicate approvals, creator balances, refunds and dispute holds. Live keys are blocked for this path.
 
 ## Required dev tests
 
@@ -124,7 +115,7 @@ Production approval requires:
 - Stripe test-mode evidence for creator onboarding, brand funding, transfer, refund, failure and webhook replay.
 - Current backup/restore evidence for affected databases.
 - A rollback plan that disables flags in this order:
-  1. `COMMISSION_SETTLEMENT_AUTO_ENABLED=false`
+  1. `THESI_REWARD_PAYOUTS_ENABLED=false` and `NEXT_PUBLIC_THESI_REWARD_PAYOUTS_ENABLED=false`
   2. `COMMISSION_SETTLEMENT_COMBINED_BALANCE_ENABLED=false`
   3. `COMMISSION_SETTLEMENT_ENABLED=false`
   4. `CAMPAIGN_FUNDING_ENABLED=false`

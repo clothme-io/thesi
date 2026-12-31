@@ -84,7 +84,7 @@ export function commissionInviteTerms(payment: CampaignPaymentDto): string {
     `Attribution window: ${commission?.attributionWindowDays} days.`,
     commission?.terms,
     ...(commission?.rules ? [commissionRulesText(commission.rules)] : []),
-    ...(commission?.fundingFlowVersion === 1 ? [
+    ...(commission?.payoutHandler === 'thesi' ? ['The brand pays approved rewards through Thesi using its saved card. Creators receive rewards through Stripe Connect.',base?.enabled?'The brand prepays the base per creator slot and releases it after approving the work.':'No base deposit is required.'] : commission?.fundingFlowVersion === 1 ? [
       commission?.commissionType === 'fixed_amount_per_install'
         ? 'ClothME handles payouts. Opening the install link only attributes the new user. Earnings are estimates until a selected conversion is reviewed. This campaign does not collect a prepaid install pool.'
         : 'ClothME handles payouts. Qualifying sales fund creator commission.',
@@ -110,7 +110,7 @@ export function assertCommissionPayment(payment: CampaignPaymentDto): void {
   const fixed = commission?.fixedAmountCents;
   const days = commission?.attributionWindowDays;
   if(commission?.rules){try{assertCommissionRules(commission.rules);}catch{throw new BadRequestException('Invalid commission payout rules');}}
-  if (commission?.fundingFlowVersion === 1 && (commission.payoutHandler !== 'clothme' || commission.fundingSource !== 'brand' || (base?.enabled && base.trigger !== 'content_accepted'))) throw new BadRequestException('Campaign funding requires brand funding, ClothME payouts, and base release after work acceptance.');
+  if (commission?.fundingFlowVersion === 1 && (!['clothme','thesi'].includes(commission.payoutHandler ?? '') || commission.fundingSource !== 'brand' || (base?.enabled && base.trigger !== 'content_accepted'))) throw new BadRequestException('Campaign funding requires brand funding, a supported payout handler, and base release after work acceptance.');
   if(commission?.fundingSource==='shared_custom'&&!commission.fundingTerms?.trim()) throw new BadRequestException('Describe the proposed funding responsibilities.');
   const fail = (message: string): never => {
     throw new BadRequestException(message);

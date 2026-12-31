@@ -184,9 +184,9 @@ export class ProductCampaignService {
       attributionWindowDays: input.attributionWindowDays,
       terms: input.notes.trim(),
       fundingFlowVersion: 1 as const,
-      payoutHandler: 'clothme' as const,
+      payoutHandler: this.config.get('THESI_REWARD_PAYOUTS_ENABLED')===true?'thesi' as const:'clothme' as const,
       fundingSource: 'brand' as const,
-      fundingTerms: 'Commission is funded by qualifying sales.',
+      fundingTerms: this.config.get('THESI_REWARD_PAYOUTS_ENABLED')===true?'The brand pays approved rewards through Thesi using its saved card.':'Commission is funded by qualifying sales.',
       ...(input.commissionType === 'percentage_of_sale'
         ? { commissionPercent: input.commissionPercent }
         : { fixedAmountCents: input.fixedAmountCents }),

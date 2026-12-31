@@ -1,4 +1,6 @@
+import {RewardApproval,RewardPayoutService} from './reward-payout.service';
 import {
+  Optional,
   Body,
   CanActivate,
   Controller,
@@ -60,7 +62,12 @@ class MerchantDto {
 @Controller('commission-earnings')
 @UseGuards(JwtAuthGuard)
 export class CommissionEarningsController {
-  constructor(private readonly earnings: CommissionEarningsService) {}
+  constructor(private readonly earnings: CommissionEarningsService, @Optional() private readonly rewards?:RewardPayoutService) {}
+  @Post('approve')
+  async approve(@CurrentUser() user: AuthJwtPayload,@Body() input:RewardApproval){
+    if(!this.rewards)throw new ForbiddenException();
+    return {data:await this.rewards.approve(user,input)};
+  }
   @Get() async mine(@CurrentUser() user: AuthJwtPayload) {
     return { data: await this.earnings.mine(user) };
   }

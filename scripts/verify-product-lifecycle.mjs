@@ -58,6 +58,49 @@ export function setup({
     db,
     cfg,
   );
+  // Keep provider traffic in memory. The real service still handles authorization and persistence.
+  const { RewardPayoutService } = api('commission-earnings', 'reward-payout');
+  cfg.set('THESI_REWARD_PAYOUTS_ENABLED', true);
+  cfg.set('THESI_STRIPE_ACCOUNT_ID', 'acct_thesiQA');
+  cfg.set('STRIPE_PLATFORM_ACCOUNT_ID', 'acct_thesiQA');
+  cfg.set('CLOTHME_STRIPE_ACCOUNT_ID', 'acct_otherQA');
+  const rewards = new RewardPayoutService(
+    db,
+    cfg,
+    funding.billing,
+    funding.connect,
+  );
+  const charges = new Map();
+  rewards.client = () => ({
+    accounts: { retrieve: async () => ({ id: 'acct_thesiQA' }) },
+    paymentIntents: {
+      create: async (args, { idempotencyKey }) => {
+        assert.equal(args.transfer_data.destination, 'acct_test');
+        assert.equal(args.customer, 'cus_test');
+        if (!charges.has(idempotencyKey)) {
+          const suffix = charges.size + 1;
+          charges.set(idempotencyKey, {
+            ...args,
+            id: 'pi_' + suffix,
+            status: 'succeeded',
+            amount_received: args.amount,
+            latest_charge: {
+              id: 'ch_' + suffix,
+              payment_intent: 'pi_' + suffix,
+              amount: args.amount,
+              currency: args.currency,
+              paid: true,
+              captured: true,
+              amount_refunded: 0,
+              disputed: false,
+              transfer: 'tr_' + suffix,
+            },
+          });
+        }
+        return charges.get(idempotencyKey);
+      },
+    },
+  });
   const files = new Map();
   const storage = {
     upload: async (file, key) => {
@@ -107,6 +150,7 @@ export function setup({
     ce.EarningsIngestionGuard,
     ce.EarningsOperationsGuard,
     ...[
+      rewards,
       settings,
       directory,
       funding,
@@ -163,7 +207,11 @@ export function setup({
       const pay = d.payment;
       Object.assign(pay.hybrid.affiliate, {
         fundingFlowVersion: 1,
-        payoutHandler: 'clothme',
+        payoutHandler: 'thesi',
+        rules: {
+          ...t('api/campaigns/commission-rules').DEFAULT_COMMISSION_RULES,
+          reviewDays: 0,
+        },
         fundingSource: 'brand',
       });
       pay.hybrid.base = {
@@ -188,6 +236,9 @@ export function setup({
             enabled: true,
             commissionType: 'fixed_amount_per_install',
             installApp: 'customer',
+            payoutHandler: 'thesi',
+            fundingSource: 'brand',
+            fundingFlowVersion: 1,
             conversions: [{ event: 'verified_account', amountCents: 150 }],
             currency: 'USD',
             terms: 'Verified accounts',
@@ -289,15 +340,19 @@ export function setup({
         require(
           path.resolve(
             root,
-            '../customer-api/dist/modules/commerce/application/' + n,
+            process.env.THESI_QA_CUSTOMER_DIST ?? '../customer-api/dist',
+            'modules/commerce/application/' + n,
           ),
         );
       const gateway = new (app(
         'creator-attribution.gateway',
       ).ThesiAttributionGateway)(cfg);
+      const locks = new (app(
+        '../infrastructure/checkout-retry-coordinator',
+      ).CheckoutRetryCoordinator)(commerce);
       const customer = new (app(
         'creator-attribution.service',
-      ).CreatorAttributionService)(commerce, gateway);
+      ).CreatorAttributionService)(commerce, gateway, locks);
       const accountId = id(101),
         personId = id(102),
         orderId = id(100);
@@ -395,6 +450,157 @@ export function setup({
       console.log(
         'PASS content approval, duplicate release prevention and funded balance',
       );
+      const [conversion] = await q(
+        'SELECT event_id FROM thesi.commission_install_event',
+      );
+      const payReward = {
+        kind: 'install',
+        sourceId: conversion.event_id,
+        eventId: conversion.event_id,
+        amountCents: 150,
+      };
+      const approve = (session, body, status) =>
+        th(
+          'commission-earnings/approve',
+          body,
+          session.accessToken,
+          status,
+          session.workspaceId
+            ? { 'X-Thesi-Workspace-Id': session.workspaceId }
+            : {},
+        );
+      await approve(creator, payReward, 403);
+      await approve(first, payReward, 403);
+      await approve(second, { ...payReward, amountCents: 900 }, 409);
+      const [sale] = await q(
+        'SELECT * FROM thesi.commission_earning_event WHERE accrued_cents=990',
+      );
+      const saleApproval = {
+        kind: 'sale',
+        sourceId: sale.order_line_id,
+        eventId: sale.event_id,
+        amountCents: 990,
+      };
+      await approve(second, saleApproval, 400);
+      assert.equal(charges.size, 0);
+      // A later verified revision comes from the trusted ingestion API, never the browser.
+      await commerce.query(
+        `INSERT INTO commerce.payment(order_id,account_id,provider_payment_id,status,amount_cents,currency)
+      VALUES($1,$2,'pi_fixture','captured',16400,'USD')`,
+        [orderId, accountId],
+      );
+      const webhook = new (app(
+        'handle-stripe-webhook.use-case',
+      ).HandleStripeWebhookUseCase)(
+        {
+          findByProviderPaymentId: async () => ({
+            orderId,
+            accountId,
+            amountCents: 16400,
+            status: 'captured',
+            provider: 'stripe',
+          }),
+        },
+        {
+          findById: async () => ({
+            id: orderId,
+            status: 'paid',
+            totalCents: 16400,
+            currency: 'USD',
+          }),
+        },
+        { findByOrder: async () => null },
+        cfg,
+        { execute: async () => {} },
+        undefined,
+        customer,
+        undefined,
+        commerce,
+        undefined,
+        locks,
+      );
+      const capture = {
+        type: 'payment_intent.succeeded',
+        data: {
+          object: {
+            id: 'pi_fixture',
+            amount_received: 16400,
+            currency: 'usd',
+            latest_charge: 'ch_fixture',
+          },
+        },
+      };
+      await webhook.processEvent(capture);
+      await webhook.processEvent(capture);
+      const [verified] = await q(
+        'SELECT event_id AS "eventId" FROM thesi.commission_earning_event WHERE revision=2 AND accrued_cents=990',
+      );
+      assert.ok(verified);
+      assert.equal(
+        (await q('SELECT * FROM thesi.commission_earning_event')).length,
+        4,
+      );
+      await approve(second, saleApproval, 409);
+      if (!process.argv.includes('--interactive-rewards')) {
+        const results = await Promise.all([
+          approve(second, payReward, 201),
+          approve(second, payReward, 201),
+        ]);
+        assert.ok(results.every((r) => r.state === 'transferred'));
+        assert.equal(charges.size, 1);
+        const report = await th(
+          'commission-earnings',
+          undefined,
+          creator.accessToken,
+          200,
+        );
+        assert.equal(report.installTotals[0].transferredCents, '150');
+        assert.equal(report.installTotals[0].underReviewCents, '0');
+        await rewards.reconcile({
+          type: 'charge.refunded',
+          data: { object: { id: 'ch_1' } },
+        });
+        assert.equal((await approve(second, payReward, 201)).state, 'review');
+        assert.equal(charges.size, 1);
+        assert.equal(
+          (
+            await approve(
+              second,
+              { ...saleApproval, eventId: verified.eventId },
+              201,
+            )
+          ).state,
+          'transferred',
+        );
+        assert.equal(charges.size, 2);
+        const paidReport = await th(
+          'commission-earnings',
+          undefined,
+          creator.accessToken,
+          200,
+        );
+        assert.equal(paidReport.totals[0].transferredCents, '990');
+        await webhook.processEvent({
+          type: 'charge.refunded',
+          data: {
+            object: {
+              id: 'ch_fixture',
+              payment_intent: 'pi_fixture',
+              amount_refunded: 1000,
+              currency: 'usd',
+            },
+          },
+        });
+        assert.equal(
+          (
+            await q("select state from thesi.reward_payout where kind='sale'")
+          )[0].state,
+          'review',
+        );
+        console.log(
+          'PASS Thesi reward isolation, concurrent approval, creator report and refund hold',
+        );
+      }
       return creator;
     },
   };

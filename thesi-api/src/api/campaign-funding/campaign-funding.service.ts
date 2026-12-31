@@ -92,14 +92,16 @@ export class CampaignFundingService
           affiliate: {
             ...input.payment.hybrid.affiliate,
             fundingFlowVersion: 1,
-            payoutHandler: 'clothme',
+            payoutHandler: this.config.get('THESI_REWARD_PAYOUTS_ENABLED')===true?'thesi':'clothme',
             fundingSource: 'brand',
-            fundingTerms:
+            fundingTerms: this.config.get('THESI_REWARD_PAYOUTS_ENABLED')===true?'The brand pays approved rewards through Thesi using its saved card.':
               'Commission is funded by qualifying sales; an enabled base is prepaid per creator slot.',
           },
         },
       };
     }
+    if (input.payment.hybrid?.affiliate?.payoutHandler==='thesi' && this.config.get('THESI_REWARD_PAYOUTS_ENABLED')!==true)
+      throw new BadRequestException('Thesi reward payments are disabled');
     if (input.payment.hybrid?.affiliate?.fundingFlowVersion !== 1) return;
     const plan = baseFundingPlan(input.payment, input.creatorCapacity);
     if (this.config.get('CAMPAIGN_FUNDING_ENABLED') !== true) {

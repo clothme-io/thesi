@@ -138,10 +138,14 @@ export class CommissionSettlementService
     this.enabled();
     const r = (
       await this.db.execute(
-        sql`SELECT e.*,c.owner_user_id,w.owner_user_id AS workspace_owner FROM thesi.commission_earning_event e JOIN thesi.campaign c ON c.id=e.campaign_id JOIN thesi.brand_workspace w ON w.id=e.workspace_id WHERE e.order_line_id=${line}::uuid ORDER BY e.revision DESC LIMIT 1`,
+        sql`SELECT e.*,c.owner_user_id,w.owner_user_id AS workspace_owner,
+        (SELECT s.payment_snapshot#>>'{hybrid,affiliate,payoutHandler}' FROM thesi.creator_click_grant g
+        JOIN thesi.creator_tracking_link l ON l.id=g.tracking_link_id JOIN thesi.campaign_acceptance_snapshot s ON s.id=l.acceptance_snapshot_id
+        WHERE g.id=e.receipt_id) AS handler FROM thesi.commission_earning_event e JOIN thesi.campaign c ON c.id=e.campaign_id JOIN thesi.brand_workspace w ON w.id=e.workspace_id WHERE e.order_line_id=${line}::uuid ORDER BY e.revision DESC LIMIT 1`,
       )
     ).rows[0] as any;
     if (!r) throw new BadRequestException('Attributed sale not found');
+    if(r.handler==='thesi')throw new ConflictException('This agreement uses Thesi reward payments');
     const w = workspaceContext.getStore();
     const owner =
       user.role === 'brand' &&

@@ -132,6 +132,15 @@ export function validateEnv(config: Record<string, unknown>): AppEnv {
   validated.COMMISSION_SETTLEMENT_AUTO_ENABLED=parseBool(config.COMMISSION_SETTLEMENT_AUTO_ENABLED,false);
   validated.COMMISSION_SETTLEMENT_AUTO_INTERVAL_MS=parseIntBounded(config.COMMISSION_SETTLEMENT_AUTO_INTERVAL_MS,3600000,60000,86400000,'COMMISSION_SETTLEMENT_AUTO_INTERVAL_MS');
   validated.COMMISSION_SETTLEMENT_AUTO_WORKSPACE_LIMIT=parseIntBounded(config.COMMISSION_SETTLEMENT_AUTO_WORKSPACE_LIMIT,25,1,100,'COMMISSION_SETTLEMENT_AUTO_WORKSPACE_LIMIT');
+  validated.THESI_REWARD_PAYOUTS_ENABLED=parseBool(config.THESI_REWARD_PAYOUTS_ENABLED,false);
+  if(validated.THESI_REWARD_PAYOUTS_ENABLED){
+    if(!validated.COMMISSION_EARNINGS_ENABLED || validated.COMMISSION_SETTLEMENT_ENABLED || validated.COMMISSION_SETTLEMENT_AUTO_ENABLED || validated.COMMISSION_SETTLEMENT_COMBINED_BALANCE_ENABLED)throw new Error('Thesi rewards require reporting and disabled Commerce settlement');
+    requireStripeMoneyMovement(config,'Thesi rewards');
+    if(config.THESI_STRIPE_ACCOUNT_ID!==config.STRIPE_PLATFORM_ACCOUNT_ID ||
+      !/^acct_[A-Za-z0-9]+$/.test(String(config.CLOTHME_STRIPE_ACCOUNT_ID)) ||
+      config.THESI_STRIPE_ACCOUNT_ID===config.CLOTHME_STRIPE_ACCOUNT_ID)throw new Error('Thesi requires its own Stripe platform');
+    if(!/^(sk|rk)_test_/.test(String(config.STRIPE_SECRET_KEY)))throw new Error('Thesi reward payments are test-mode only pending launch approval');
+  }
   if(validated.COMMISSION_SETTLEMENT_ENABLED){
     if(!validated.COMMISSION_EARNINGS_ENABLED)throw new Error('Commission settlement requires reporting');
     requireStripeMoneyMovement(config, 'Commission settlement');

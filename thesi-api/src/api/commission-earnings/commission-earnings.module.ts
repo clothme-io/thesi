@@ -1,5 +1,7 @@
-import {ConnectModule} from '../connect/connect.module';
-import {CommissionSettlementService} from './commission-settlement.service';
+import { BillingModule } from '../billing/billing.module';
+import { RewardPayoutService } from './reward-payout.service';
+import { ConnectModule } from '../connect/connect.module';
+import { CommissionSettlementService } from './commission-settlement.service';
 import {
   CommissionSettlementBatchController,
   CommissionSettlementController,
@@ -16,7 +18,8 @@ import {
   MerchantEarningsController,
 } from './commission-earnings.controller';
 @Module({
-  imports: [AuthModule,ConnectModule],
+  imports: [AuthModule, ConnectModule, BillingModule],
+  exports: [RewardPayoutService],
   controllers: [
     CommissionSettlementBatchController,
     CommissionSettlementController,
@@ -25,6 +28,7 @@ import {
     MerchantEarningsController,
   ],
   providers: [
+    RewardPayoutService,
     CommissionSettlementService,
     CommissionEarningsService,
     EarningsIngestionGuard,

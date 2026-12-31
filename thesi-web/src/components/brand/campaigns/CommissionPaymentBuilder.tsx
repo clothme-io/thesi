@@ -208,6 +208,7 @@ export function CommissionPaymentBuilder({
         </fieldset>
       )}
       <p className="workspace-hint">
+        {value.commissionPayoutHandler === "thesi"?<>Test mode · The brand pays approved rewards through Thesi using its saved card. {baseCents>0?"Prepay the base for each creator slot before launch.": "No base deposit is required."}</>:<>
         {baseCents > 0
           ? `Base deposit before launch: ${Number(creatorCapacity) > 0 ? new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format((baseCents * Number(creatorCapacity)) / 100) : "set creator slots"}. Base per creator × creator slots. ClothME holds the deposit, releases each creator’s base after your acceptance of their work, and returns unused slot funds when you close the campaign.`
           : install
@@ -216,7 +217,7 @@ export function CommissionPaymentBuilder({
         ClothME handles payouts.
         {install
           ? " This campaign does not collect a prepaid install pool. Opening the link only attributes the new user; payouts are not auto-paid."
-          : " Sale payouts are funded from sales."}
+          : " Sale payouts are funded from sales."}</>}
       </p>
       <p className="workspace-hint">
         The optional base is a fixed amount per creator.

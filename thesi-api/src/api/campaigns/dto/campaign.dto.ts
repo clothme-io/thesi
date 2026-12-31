@@ -300,7 +300,7 @@ export class CampaignInstallConversionDto {
 export class CampaignHybridAffiliateDto {
   @IsOptional() @ValidateNested() @Type(() => CommissionRulesDto) rules?: CommissionRulesDto;
   @ApiPropertyOptional({enum:[1]}) @IsOptional() @IsIn([1]) fundingFlowVersion?: 1;
-  @ApiPropertyOptional({enum:['clothme','brand']}) @IsOptional() @IsIn(['clothme','brand']) payoutHandler?: 'clothme'|'brand';
+  @ApiPropertyOptional({enum:['clothme','brand','thesi']}) @IsOptional() @IsIn(['clothme','brand','thesi']) payoutHandler?: 'clothme'|'brand'|'thesi';
   @ApiPropertyOptional({enum:['brand','clothme','shared_custom']}) @IsOptional() @IsIn(['brand','clothme','shared_custom']) fundingSource?: 'brand'|'clothme'|'shared_custom';
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(2000) fundingTerms?: string;
 

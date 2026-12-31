@@ -90,7 +90,7 @@ export function commissionTerms(payment?: BrandCampaignHybridPayment): string {
       : undefined,
     `Attribution window: ${payment?.affiliate?.attributionWindowDays ?? "not specified"} days.`,
     payment?.affiliate?.terms,
-    ...(payment?.affiliate?.fundingFlowVersion === 1 ? [
+    ...(payment?.affiliate?.payoutHandler === 'thesi' ? ['The brand pays approved rewards through Thesi using its saved card. Creators receive rewards through Stripe Connect.',base?.enabled?'The brand prepays the base per creator slot and releases it after approving the work.':'No base deposit is required.'] : payment?.affiliate?.fundingFlowVersion === 1 ? [
       isInstallCommission(payment?.affiliate?.commissionType)
         ? "ClothME handles payouts. Opening the install link only attributes the new user. Earnings are estimates until a selected conversion is reviewed. This campaign does not collect a prepaid install pool."
         : "ClothME handles payouts. Qualifying sales fund creator commission.",

@@ -262,6 +262,10 @@ export class CampaignsService {
     this.assertPublishReady(dto, existing);
     const input = this.normalizeCampaignInput(dto, existing);
     if (input.payment.hybrid?.affiliate?.fundingFlowVersion === 1 && existing.payment.hybrid?.affiliate?.fundingFlowVersion !== 1 && (existing.status !== 'draft' || await this.campaigns.countAcceptedCreators(campaignId) > 0)) throw new BadRequestException('Existing published or accepted terms cannot switch funding flow. Create a new campaign.');
+    if(existing.status!=='draft' && existing.payment.hybrid?.affiliate?.payoutHandler!==input.payment.hybrid?.affiliate?.payoutHandler &&
+      [existing.payment.hybrid?.affiliate?.payoutHandler,input.payment.hybrid?.affiliate?.payoutHandler].includes('thesi')){
+      throw new BadRequestException('Duplicate this campaign to change its payment arrangement.');
+    }
     const funded = await this.funding?.beforeSave(input,campaignId);
     await this.products?.prepare(userId, input, existing, !!funded);
     if (isPublishedCampaignStatus(input.status)) {

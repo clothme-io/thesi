@@ -8,6 +8,7 @@ type CurrencyTotal = {
   attributedLines: number;
   reversedLines: number;
   heldLines: number;
+  transferredCents?: string;
   underReviewCents: string;
   heldCents: string;
 };
@@ -17,11 +18,16 @@ type InstallTotal = {
   installEvents: number;
   heldEvents: number;
   reversedEvents: number;
+  transferredCents?: string;
   underReviewCents: string;
   heldCents: string;
 };
 
 type EarningLine = {
+  payoutState?: string;
+  creatorName?: string;
+  campaignName?: string;
+  blocked?: string;
   orderLineId?: string;
   eventId?: string;
   campaignId: string | null;
@@ -36,6 +42,8 @@ type EarningLine = {
 type EarningsReport = {
   totals: CurrencyTotal[];
   installTotals?: InstallTotal[];
+  rewardTestMode?: boolean;
+  canApproveRewards?: boolean;
   settlementTotals: unknown[];
   baseTotals: unknown[];
   lines: EarningLine[];
@@ -53,6 +61,9 @@ function sumCents<T extends Record<string, unknown>>(rows: T[], key: keyof T) {
 }
 
 function stateLabel(state: string) {
+  if(state==="transferred")return "Transferred";
+  if(state==="review")return "Needs review";
+  if(state==="pending")return "Pending";
   if (state === "under_review") return "Under review";
   if (state === "held") return "Held";
   if (state === "reversed") return "Reversed";
@@ -77,7 +88,9 @@ function formatWhen(value: string) {
 function EventTable({
   caption,
   rows,
+  approve,
 }: {
+  approve?: (row: EarningLine) => void;
   caption: string;
   rows: EarningLine[];
 }) {
@@ -98,10 +111,13 @@ function EventTable({
           {rows.map((row) => (
             <tr key={row.orderLineId ?? row.eventId ?? `${row.campaignId}-${row.updatedAt}`}>
               <td>{formatWhen(row.updatedAt)}</td>
-              <td>{row.campaignId ?? "—"}</td>
+              <td>{row.campaignName ?? row.campaignId ?? "—"}{row.creatorName && <div className="workspace-subtitle">{row.creatorName}</div>}</td>
               <td>{money(row.accruedCents, row.currency)}</td>
-              <td>{stateLabel(row.state)}</td>
-              <td className="commission-line-reasons">{reasonText(row.reasons, row.conversionEvent)}</td>
+              <td>{stateLabel(row.payoutState ?? row.state)}</td>
+              <td className="commission-line-reasons"> {row.payoutState === "review" ? "Payment needs reconciliation" : row.payoutState === "transferred" ? "Sent to Stripe Connect" : row.blocked ?? (row.conversionEvent ? row.conversionEvent.replaceAll("_"," ") : reasonText(row.reasons, row.conversionEvent))}
+                {approve && row.eventId && !row.blocked && row.state==="under_review" && row.currency==="USD" && Number(row.accruedCents)>=50 && (!row.payoutState || row.payoutState==="pending") && (
+                  <div><button className="crm-btn-secondary" onClick={()=>approve(row)}>{row.payoutState?"Check payment":"Review payment"}</button></div>
+                )}</td>
             </tr>
           ))}
         </tbody>
@@ -116,6 +132,24 @@ export function CommissionEarningsPageContent() {
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
 
+  const [selection,select]=useState<EarningLine|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState("");
+  async function confirmReward(){
+    if(!selection||busy)return;
+    setBusy(true);
+    setMessage("");
+    try{
+      const result=await authenticatedRequest<{state:string}>("/api/commission-earnings/approve",{method:"POST",body:{
+        kind:selection.orderLineId?"sale":"install",sourceId:selection.orderLineId??selection.eventId,eventId:selection.eventId,amountCents:Number(selection.accruedCents)
+      }});
+      setMessage(result.state==="transferred"?"Transferred to the creator’s Stripe Connect account.":result.state==="review"?"Payment needs reconciliation.":"Payment pending. Check this reward again.");
+    }catch(err){
+      setMessage(err instanceof Error?err.message:"Refresh earnings to check payment status.");
+    }finally{
+      select(null);setBusy(false);setReport(null);setRefresh(n=>n+1);
+    }
+  }
   useEffect(() => {
     let active = true;
     setError("");
@@ -162,7 +196,18 @@ export function CommissionEarningsPageContent() {
         </button>
       </header>
       <div className="app-content commission-stack">
-        {error ? (
+        {message && <p role="status">{message}</p>}
+      {selection && <dialog aria-labelledby="reward-heading" ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={e=>{e.preventDefault();if(!busy)select(null)}} className="app-panel" style={{maxWidth:"min(440px,90vw)",margin:"auto"}}>
+        <h2 id="reward-heading">{selection.payoutState?"Check payment":"Confirm creator payment"}</h2>
+        <p>{selection.campaignName} · {selection.conversionEvent?.replaceAll("_"," ")??"Product sale"}</p>
+        <p>Charge the brand’s saved Thesi card {money(selection.accruedCents)} USD once and transfer the reward to {selection.creatorName} through Stripe Connect.</p>
+        <p>Test mode. No real money will move.</p>
+        <div style={{display:"flex",gap:12}}>
+          <button className="crm-btn-secondary" disabled={busy} onClick={()=>select(null)}>Cancel</button>
+          <button className="crm-btn-primary" disabled={busy} onClick={confirmReward}>{busy?"Checking…":selection.payoutState?"Check status":"Confirm payment"}</button>
+        </div>
+      </dialog>}
+      {error ? (
           <section className="app-panel" role="alert">
             <h2>Report unavailable</h2>
             <p>{error}</p>
@@ -176,6 +221,8 @@ export function CommissionEarningsPageContent() {
           <>
             <section className="app-panel">
               <h2>Summary</h2>
+              {report.rewardTestMode && <p>Test mode · No real money will move.</p>}
+              <p>Transferred to Stripe Connect · {money(sumCents(report.totals,"transferredCents")+sumCents(report.installTotals??[],"transferredCents"))}</p>
               <div className="crm-metric-grid">
                 <div>
                   <span className="workspace-subtitle">Under review</span>
@@ -211,6 +258,7 @@ export function CommissionEarningsPageContent() {
                 ))
               )}
               <EventTable
+                approve={report.canApproveRewards?select:undefined}
                 caption="Install events"
                 rows={report.installLines ?? []}
               />
@@ -230,6 +278,7 @@ export function CommissionEarningsPageContent() {
                 ))
               )}
               <EventTable
+                approve={report.canApproveRewards?select:undefined}
                 caption="Sale events"
                 rows={report.lines}
               />

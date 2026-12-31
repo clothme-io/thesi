@@ -51,7 +51,7 @@ export type HybridPaymentFormState = {
   milestoneAmountType: BrandCampaignHybridMilestoneAmountType;
   milestoneRows: MilestoneFormRow[];
   affiliateEnabled: boolean;
-  commissionPayoutHandler: 'clothme'|'brand';
+  commissionPayoutHandler: 'clothme'|'brand'|'thesi';
   commissionFundingSource: ''|'brand'|'clothme'|'shared_custom';
   commissionFundingTerms: string;
   affiliateType: BrandCampaignHybridAffiliateType;
@@ -167,7 +167,7 @@ export function defaultHybridPaymentForm(): HybridPaymentFormState {
     milestoneRows: defaultHybridMilestoneRows(),
     commissionRules:process.env.NEXT_PUBLIC_COMMISSION_RULES_ENABLED==='true'?{...DEFAULT_COMMISSION_RULES}:undefined,
     affiliateEnabled: false,
-    commissionPayoutHandler: 'clothme',
+    commissionPayoutHandler: process.env.NEXT_PUBLIC_THESI_REWARD_PAYOUTS_ENABLED==='true'?'thesi':'clothme',
     commissionFundingSource: '',
     commissionFundingTerms: '',
     affiliateType: "percentage_of_sale",
@@ -318,7 +318,8 @@ export function hybridPaymentToForm(
     milestoneRows: milestonesToFormRows(hybrid?.milestones?.tiers),
     commissionRules:hybrid?.affiliate?.rules,
     affiliateEnabled: hybrid?.affiliate?.enabled ?? false,
-    commissionPayoutHandler: hybrid?.affiliate?.payoutHandler ?? 'clothme',
+    commissionPayoutHandler: hybrid?.affiliate?.payoutHandler ??
+      (process.env.NEXT_PUBLIC_THESI_REWARD_PAYOUTS_ENABLED === "true" ? "thesi" : "clothme"),
     commissionFundingSource: hybrid?.affiliate?.fundingSource ?? '',
     commissionFundingTerms: hybrid?.affiliate?.fundingTerms ?? '',
     affiliateType: hybrid?.affiliate?.commissionType ?? defaults.affiliateType,
@@ -589,8 +590,8 @@ export function buildCampaignPayment(input: {
                 : { commissionPercent: undefined }
             : { fixedAmountCents: undefined }),
           ...(form.commissionRules?{rules:form.commissionRules}:{}),
-          fundingFlowVersion: 1, payoutHandler: 'clothme', fundingSource: 'brand',
-          fundingTerms: form.affiliateType === "fixed_amount_per_install"
+          fundingFlowVersion: 1, payoutHandler: form.commissionPayoutHandler==='thesi'?'thesi':'clothme', fundingSource: 'brand',
+          fundingTerms: form.commissionPayoutHandler==="thesi"?"The brand pays approved rewards through Thesi using its saved card.":form.affiliateType === "fixed_amount_per_install"
             ? "Opening the install link only attributes the new user. Earnings are estimates until a selected conversion is reviewed. This campaign does not collect a prepaid install pool."
             : "Commission is funded by qualifying sales; an enabled base is prepaid per creator slot.",
         },

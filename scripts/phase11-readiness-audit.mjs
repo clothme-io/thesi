@@ -49,7 +49,7 @@ contains('Thesi scheduler implemented', path.join(root, 'thesi-api/src/api/commi
 contains('Commerce combined proof validation implemented', path.join(sibling('customer-api'), 'src/modules/commerce/application/creator-settlement.service.ts'), /combinedPayoutCoversMinimum/);
 contains('Thesi API dev deploy health check exists', path.join(root, '.github/workflows/release.yml'), /DEV_HEALTH_URL: https:\/\/dv\.get-thesi\.com\/v1\/ready/);
 contains('Thesi Web dev deploy health check exists', path.join(root, '.github/workflows/release-web.yml'), /DEV_HEALTH_URL: https:\/\/dv-app\.get-thesi\.com\//);
-contains('clothme-db dev Flyway job wait exists', path.join(sibling('clothme-db'), '.github/workflows/release.yml'), /Wait for Flyway Job Completed on clothme-dev/);
+contains('clothme-db dev Flyway job wait exists', path.join(sibling('clothme-db'), '.github/workflows/release.yml'), /Verify exact Flyway Job and retire it via Git[\s\S]*?scripts\/releases\/flyway\.py finish/);
 contains('Cluster Flyway laptop ban documented', path.join(sibling('clothme-db'), 'docs/MUST-DOS-AND-DONTS.md'), /Do not.*Flyway against the cluster/s);
 contains('Phase 11 runbook exists', path.join(root, 'docs/PHASE-11-DEV-ROLLOUT.md'), /Dev deployment order/);
 contains('Prod app rollout still requires completion', path.join(root, '.github/workflows/release.yml'), /Configure prod kubeconfig[\s\S]*exit 1/);

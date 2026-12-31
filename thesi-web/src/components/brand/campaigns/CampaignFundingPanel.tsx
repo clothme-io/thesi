@@ -148,9 +148,9 @@ export function CampaignFundingPanel({
     <section className="workspace-section" style={{ marginBottom: 24 }}>
       <h3>Campaign funding</h3>
       <p className="workspace-hint">
-        Qualifying sales fund commission.{" "}
+        {campaign.payment.hybrid?.affiliate?.payoutHandler==="thesi"?"The brand pays approved rewards with its saved Thesi card.":"Qualifying sales fund commission."}{" "}
         {campaign.payment.hybrid?.base?.enabled
-          ? "The brand prepays the base for each creator slot. ClothME holds it and releases each creator’s base after you accept their work. Closing the campaign returns unused slot funds; unresolved creator obligations remain held."
+          ? "The brand prepays the base for each creator slot. The platform holds it and releases each creator’s base after you accept their work. Closing the campaign returns unused slot funds; unresolved creator obligations remain held."
           : "No base payment is included, so no deposit is required."}
       </p>
       {data && (

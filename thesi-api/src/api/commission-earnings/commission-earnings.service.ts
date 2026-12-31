@@ -1,3 +1,5 @@
+import {verifiedSale} from './reward-payout.service';
+import {commissionEligibleAt,DEFAULT_COMMISSION_RULES} from '../campaigns/commission-rules';
 import { promotedProducts } from '../campaigns/promoted-products';
 import {
   ConflictException,
@@ -138,6 +140,9 @@ export class CommissionEarningsService implements OnApplicationBootstrap {
       );
       await tx.execute(sql`INSERT INTO thesi.commission_earning_event(event_id,order_line_id,revision,receipt_id,creator_user_id,workspace_id,campaign_id,vendor_id,brand_id,source,currency,accrued_cents,adjustment_cents,state,reasons)
         VALUES(${event.eventId}::uuid,${event.orderLineId}::uuid,${event.revision},${event.receiptId}::uuid,${r.creator_user_id},${p.workspaceId}::uuid,${r.campaign_id}::uuid,${p.vendorId}::uuid,${p.brandId}::uuid,${JSON.stringify(event)}::jsonb,${event.currency},${result.accruedCents},${result.accruedCents - Number(prior?.accrued_cents ?? 0)},${result.state},${JSON.stringify(result.reasons)}::jsonb)`);
+      if(prior && (await tx.execute(sql`SELECT to_regclass('thesi.reward_payout') IS NOT NULL AS ready`)).rows[0]?.ready){
+        await tx.execute(sql`UPDATE thesi.reward_payout SET state='review',updated_at=now() WHERE kind='sale' AND source_id=${event.orderLineId}::uuid`);
+      }
       return { accepted: true, duplicate: false };
     });
   }
@@ -197,7 +202,11 @@ export class CommissionEarningsService implements OnApplicationBootstrap {
     installScope: SQL = sql`false`,
   ) {
     // Aggregate the entire scope; the line list is a bounded recent preview, never the basis of totals.
-    const cte = sql`WITH latest AS (SELECT DISTINCT ON(e.order_line_id) e.* FROM thesi.commission_earning_event e WHERE ${scope} ORDER BY e.order_line_id,e.revision DESC)`;
+    const rewards=this.config.get('THESI_REWARD_PAYOUTS_ENABLED')===true;
+    const ledger=rewards || (await db.execute(sql`SELECT to_regclass('thesi.reward_payout') IS NOT NULL AS ready`)).rows[0]?.ready;
+    const payout=(kind:'sale'|'install',id:SQL)=>ledger?sql`(SELECT p.state FROM thesi.reward_payout p WHERE p.kind=${kind} AND p.source_id=${id})`:sql`NULL::text`;
+    const cte=sql`WITH latest AS (SELECT DISTINCT ON(e.order_line_id) e.*, ${payout('sale',sql`e.order_line_id`)} AS payout_state FROM thesi.commission_earning_event e WHERE ${scope} ORDER BY e.order_line_id,e.revision DESC)`;
+    const installs=sql`WITH scoped_installs AS (SELECT i.*, (SELECT s.payment_snapshot#>>'{hybrid,affiliate,payoutHandler}' FROM thesi.campaign_acceptance_snapshot s WHERE s.id=i.acceptance_snapshot_id) AS handler,${payout('install',sql`i.event_id`)} AS payout_state FROM thesi.commission_install_event i WHERE ${installScope})`;
     const hasSettlement = (
       await db.execute(
         sql`SELECT to_regclass('thesi.commission_settlement_request') IS NOT NULL AS ready`,
@@ -215,8 +224,8 @@ export class CommissionEarningsService implements OnApplicationBootstrap {
     ).rows[0]?.ready;
     const totals = (
       await db.execute(sql`${cte} SELECT currency,count(*)::int AS "attributedLines",count(*) FILTER(WHERE state='reversed')::int AS "reversedLines",
-      coalesce(sum(accrued_cents) FILTER(WHERE state='under_review'),0)::text AS "underReviewCents",
-      coalesce(sum(accrued_cents) FILTER(WHERE state='held'),0)::text AS "heldCents", count(*) FILTER(WHERE state='held')::int AS "heldLines"
+      coalesce(sum(accrued_cents) FILTER(WHERE payout_state='transferred'),0)::text AS "transferredCents", coalesce(sum(accrued_cents) FILTER(WHERE state='under_review' AND payout_state IS NULL),0)::text AS "underReviewCents",
+      coalesce(sum(accrued_cents) FILTER(WHERE state='held' OR payout_state IN ('review','pending')),0)::text AS "heldCents", count(*) FILTER(WHERE state='held' OR payout_state IN ('review','pending'))::int AS "heldLines"
       FROM latest GROUP BY currency ORDER BY currency`)
     ).rows;
     const settlementTotals = hasSettlement
@@ -258,20 +267,19 @@ export class CommissionEarningsService implements OnApplicationBootstrap {
       : [];
     const lines = (
       await db.execute(
-        sql`${cte} SELECT order_line_id AS "orderLineId",campaign_id AS "campaignId",currency,accrued_cents::text AS "accruedCents",state,reasons,received_at AS "updatedAt" FROM latest ORDER BY received_at DESC,order_line_id LIMIT 100`,
+        sql`${cte} SELECT event_id AS "eventId",source, (SELECT s.payment_snapshot#>'{hybrid,affiliate}' FROM thesi.creator_click_grant g JOIN thesi.creator_tracking_link l ON l.id=g.tracking_link_id JOIN thesi.campaign_acceptance_snapshot s ON s.id=l.acceptance_snapshot_id WHERE g.id=latest.receipt_id) AS affiliate,payout_state AS "payoutState",(SELECT full_name FROM public.thesi_users u WHERE u.id=latest.creator_user_id) AS "creatorName",(SELECT name FROM thesi.campaign c WHERE c.id=latest.campaign_id) AS "campaignName",order_line_id AS "orderLineId",campaign_id AS "campaignId",currency,accrued_cents::text AS "accruedCents",state,reasons,received_at AS "updatedAt" FROM latest ORDER BY received_at DESC,order_line_id LIMIT 100`,
       )
     ).rows;
     const installTotals = hasInstallEvents
       ? (
           await db.execute(sql`
-            SELECT currency,
+            ${installs} SELECT currency,
               count(*)::int AS "installEvents",
-              coalesce(sum(accrued_cents) FILTER (WHERE state='under_review'),0)::text AS "underReviewCents",
-              coalesce(sum(accrued_cents) FILTER (WHERE state='held'),0)::text AS "heldCents",
-              count(*) FILTER (WHERE state='held')::int AS "heldEvents",
+              coalesce(sum(accrued_cents) FILTER (WHERE payout_state='transferred'),0)::text AS "transferredCents", coalesce(sum(accrued_cents) FILTER (WHERE state='under_review' AND payout_state IS NULL),0)::text AS "underReviewCents",
+              coalesce(sum(accrued_cents) FILTER (WHERE state='held' OR payout_state IN ('review','pending')),0)::text AS "heldCents",
+              count(*) FILTER (WHERE state='held' OR payout_state IN ('review','pending'))::int AS "heldEvents",
               count(*) FILTER (WHERE state='reversed')::int AS "reversedEvents"
-            FROM thesi.commission_install_event i
-            WHERE ${installScope}
+            FROM scoped_installs i
             GROUP BY currency
             ORDER BY currency`)
         ).rows
@@ -279,21 +287,31 @@ export class CommissionEarningsService implements OnApplicationBootstrap {
     const installLines = hasInstallEvents
       ? (
           await db.execute(sql`
-            SELECT event_id AS "eventId",campaign_id AS "campaignId",creator_user_id AS "creatorUserId",
+            ${installs} SELECT CASE WHEN handler IS DISTINCT FROM 'thesi' AND ${rewards} THEN 'Existing payment arrangement' END AS blocked,event_id AS "eventId",payout_state AS "payoutState",(SELECT full_name FROM public.thesi_users u WHERE u.id=i.creator_user_id) AS "creatorName",(SELECT name FROM thesi.campaign c WHERE c.id=i.campaign_id) AS "campaignName",campaign_id AS "campaignId",creator_user_id AS "creatorUserId",
               to_jsonb(i)->>'conversion_event' AS "conversionEvent",
               currency,accrued_cents::text AS "accruedCents",state,reasons,received_at AS "updatedAt"
-            FROM thesi.commission_install_event i
-            WHERE ${installScope}
+            FROM scoped_installs i
             ORDER BY received_at DESC,event_id
             LIMIT 100`)
         ).rows
       : [];
     return {
+      rewardTestMode:rewards,
+      canApproveRewards: rewards && workspaceContext.getStore()?.role==='owner',
       totals,
       installTotals,
       settlementTotals,
       baseTotals,
-      lines,
+      lines:lines.map(({source,affiliate,...line})=>{
+        if(!rewards || line.payoutState || line.state!=='under_review')return line;
+        const facts=source as CommissionEventDto;
+        const termsInfo=affiliate as {payoutHandler?:string;rules?:typeof DEFAULT_COMMISSION_RULES}|null;
+        if(termsInfo?.payoutHandler!=='thesi')return {...line,blocked:'Existing payment arrangement'};
+        const terms=(termsInfo.rules??DEFAULT_COMMISSION_RULES) as typeof DEFAULT_COMMISSION_RULES;
+        const eligible=commissionEligibleAt(facts.purchasedAt,terms);
+        const blocked=!verifiedSale(facts)?'Awaiting verified payment evidence':Number(line.accruedCents)<terms.minimumPayoutCents?'Below payout minimum':Date.parse(eligible)>Date.now()?'Review ends '+eligible.slice(0,10):null;
+        return {...line,blocked};
+      }),
       installLines,
       limit: 100,
       settlement: hasSettlement ? 'confirmed_totals_available' : 'not_enabled',

@@ -1,4 +1,5 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import {RewardPayoutService} from '../commission-earnings/reward-payout.service';
+import { Optional, Inject, Injectable, Logger } from '@nestjs/common';
 import type Stripe from 'stripe';
 import {
   STRIPE_WEBHOOK_REPOSITORY,
@@ -18,6 +19,7 @@ export class StripeWebhooksService {
   constructor(
     @Inject(STRIPE_WEBHOOK_REPOSITORY)
     private readonly webhooks: StripeWebhookRepository,
+    @Optional() private readonly rewards?:RewardPayoutService,
   ) {}
 
   async handleEvent(event: Stripe.Event): Promise<WebhookHandleResult> {
@@ -25,6 +27,7 @@ export class StripeWebhooksService {
       return { received: true, duplicate: true };
     }
 
+    await this.rewards?.reconcile(event);
     let action = 'ignored';
     switch (event.type) {
       case 'payment_intent.succeeded':

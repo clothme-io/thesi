@@ -136,3 +136,14 @@ describe('automatic commission settlement activation', () => {
     ).toThrow('must match');
   });
 });
+
+describe('Thesi reward account isolation',()=>{
+  const env={...validConfig,BRAND_WORKSPACE_ACCESS_ENABLED:true,COMMISSION_EARNINGS_ENABLED:true,
+    EARNINGS_SERVICE_KEY:'e'.repeat(32),EARNINGS_REPORT_SERVICE_KEY:'r'.repeat(32),
+    THESI_REWARD_PAYOUTS_ENABLED:true,STRIPE_SECRET_KEY:'sk_test_fixture',STRIPE_PUBLISHABLE_KEY:'pk_test_fixture',
+    STRIPE_WEBHOOK_SECRET:'whsec_fixture',STRIPE_PLATFORM_ACCOUNT_ID:'acct_thesi',THESI_STRIPE_ACCOUNT_ID:'acct_thesi',CLOTHME_STRIPE_ACCOUNT_ID:'acct_other'};
+  it('allows a pinned test account',()=>expect(validateEnv(env).THESI_REWARD_PAYOUTS_ENABLED).toBe(true));
+  it.each([{CLOTHME_STRIPE_ACCOUNT_ID:'acct_thesi'},{THESI_STRIPE_ACCOUNT_ID:'acct_other'},{COMMISSION_SETTLEMENT_ENABLED:true},{STRIPE_SECRET_KEY:'sk_live_fixture',STRIPE_PUBLISHABLE_KEY:'pk_live_fixture'}])('rejects incompatible configuration %j',override=>{
+    expect(()=>validateEnv({...env,...override})).toThrow();
+  });
+});

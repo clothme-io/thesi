@@ -101,7 +101,7 @@ export interface BrandCampaignHybridPayment {
   affiliate?: {
     rules?: CommissionRules;
     fundingFlowVersion?: 1;
-  payoutHandler?: 'clothme'|'brand';
+  payoutHandler?: 'clothme'|'brand'|'thesi';
     fundingSource?: 'brand'|'clothme'|'shared_custom';
     fundingTerms?: string;
     enabled: boolean;

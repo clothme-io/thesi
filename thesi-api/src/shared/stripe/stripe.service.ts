@@ -34,6 +34,16 @@ export class StripeService {
   private readonly logger = new Logger(StripeService.name);
   private readonly stripe: Stripe | null;
 
+  async onModuleInit() {
+    const pinned = this.configService.get<string>('THESI_STRIPE_ACCOUNT_ID');
+    if (!pinned) return;
+    if (!this.stripe || pinned === this.configService.get('CLOTHME_STRIPE_ACCOUNT_ID') ||
+        pinned !== this.configService.get('STRIPE_PLATFORM_ACCOUNT_ID') ||
+        (await this.stripe.accounts.retrieve(null)).id !== pinned) {
+      throw new Error('Verify the dedicated Thesi Stripe account before starting billing');
+    }
+  }
+
   constructor(private readonly configService: ConfigService) {
     const key = this.configService.get<string>('STRIPE_SECRET_KEY')?.trim();
     if (key) {

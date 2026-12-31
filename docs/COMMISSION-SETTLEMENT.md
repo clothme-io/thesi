@@ -1,5 +1,7 @@
 # Commission settlement implementation
 
+> Legacy Commerce flow. Keep this disabled for Thesi. Follow [the dedicated Thesi rollout](STRIPE-PAYMENTS-ROLLOUT.md) for sale and install payments.
+
 Status: implemented and tested locally; disabled by default. No live rollout or money movement. This extends the funding rules in [Campaign funding](CAMPAIGN-FUNDING.md).
 
 ## Ownership and money
