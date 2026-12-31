@@ -76,7 +76,13 @@ Subscribe at minimum to:
 - `transfer.updated`
 - `transfer.reversed`
 
-Stripe sends connected-account `account.updated` events only to a separate Connect webhook destination with its own signing secret. Thesi reads creator readiness directly from Stripe, so the campaign payment rollout does not require that destination. The single `STRIPE_WEBHOOK_SECRET` here belongs to the account endpoint above.
+## Sandbox bank payouts
+
+Apply thesi V52 before enabling the Connect destination. Configure a separate connected-account destination at `https://dv.get-thesi.com/v1/stripe/webhooks/connect` for payout.created, payout.updated, payout.paid, payout.failed, payout.canceled and payout.reconciliation_completed. Store its signing secret in `STRIPE_CONNECT_WEBHOOK_SECRET`. Keep `STRIPE_WEBHOOK_SECRET` for platform events only.
+
+Use a dedicated Thesi test key. Set THESI_STRIPE_ACCOUNT_ID and STRIPE_PLATFORM_ACCOUNT_ID to the same Thesi sandbox ID and CLOTHME_STRIPE_ACCOUNT_ID to the excluded account. Verify both destinations with signed deliveries after deploying dev. This handler rejects live payouts.
+
+Creators see their latest 50 bank payouts. Only reconciled automatic payouts with an exact transfer match update individual reward display statuses. Manual payouts remain independent. Never retry a successful creator transfer in response to a bank failure.
 
 `STRIPE_WEBHOOK_SECRET` is required whenever `STRIPE_SECRET_KEY` is configured. Unsigned webhook payloads are accepted only for local fixtures without a Stripe API key and are always rejected in production.
 

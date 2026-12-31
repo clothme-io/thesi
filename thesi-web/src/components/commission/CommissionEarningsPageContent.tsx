@@ -25,6 +25,7 @@ type InstallTotal = {
 
 type EarningLine = {
   payoutState?: string;
+  bankStatus?: string;
   creatorName?: string;
   campaignName?: string;
   blocked?: string;
@@ -43,6 +44,7 @@ type EarningsReport = {
   totals: CurrencyTotal[];
   installTotals?: InstallTotal[];
   rewardTestMode?: boolean;
+  bankPayouts?: { amountCents: string; currency: string; status: string; automatic: boolean; arrivalDate: string; createdAt: string }[];
   canApproveRewards?: boolean;
   settlementTotals: unknown[];
   baseTotals: unknown[];
@@ -58,6 +60,16 @@ const money = (cents: string | number, currency = "USD") =>
 
 function sumCents<T extends Record<string, unknown>>(rows: T[], key: keyof T) {
   return rows.reduce((sum, row) => sum + Number(row[key] ?? 0), 0);
+}
+
+function bankLabel(status: string) {
+  switch (status) {
+    case "paid": return "Paid to bank";
+    case "in_transit": return "In transit to bank";
+    case "failed": return "Bank payout failed";
+    case "canceled": return "Bank payout canceled";
+    default: return "Bank payout pending";
+  }
 }
 
 function stateLabel(state: string) {
@@ -113,7 +125,7 @@ function EventTable({
               <td>{formatWhen(row.updatedAt)}</td>
               <td>{row.campaignName ?? row.campaignId ?? "—"}{row.creatorName && <div className="workspace-subtitle">{row.creatorName}</div>}</td>
               <td>{money(row.accruedCents, row.currency)}</td>
-              <td>{stateLabel(row.payoutState ?? row.state)}</td>
+              <td>{row.bankStatus ? bankLabel(row.bankStatus) : stateLabel(row.payoutState ?? row.state)}</td>
               <td className="commission-line-reasons"> {row.payoutState === "review" ? "Payment needs reconciliation" : row.payoutState === "transferred" ? "Sent to Stripe Connect" : row.blocked ?? (row.conversionEvent ? row.conversionEvent.replaceAll("_"," ") : reasonText(row.reasons, row.conversionEvent))}
                 {approve && row.eventId && !row.blocked && row.state==="under_review" && row.currency==="USD" && Number(row.accruedCents)>=50 && (!row.payoutState || row.payoutState==="pending") && (
                   <div><button className="crm-btn-secondary" onClick={()=>approve(row)}>{row.payoutState?"Check payment":"Review payment"}</button></div>
@@ -244,6 +256,28 @@ export function CommissionEarningsPageContent() {
               <p>{report.notice}</p>
             </section>
 
+            {report.bankPayouts && (
+              <section className="app-panel" aria-label="Bank payouts">
+                <h2>Bank payouts</h2>
+                <p>Stripe can combine multiple transfers into one bank payout. These amounts are already part of your Stripe balance history.</p>
+                {report.bankPayouts.length === 0 ? <p>No bank payouts yet.</p> : (
+                  <div style={{ overflowX: "auto" }}>
+                    <table className="crm-table">
+                      <thead><tr><th>Created</th><th>Type</th><th>Amount</th><th>Status</th><th>Expected arrival</th></tr></thead>
+                      <tbody>{report.bankPayouts.map((p, i) => (
+                        <tr key={p.createdAt + i}>
+                          <td>{formatWhen(p.createdAt)}</td>
+                          <td>{p.automatic ? "Automatic" : "Manual"}</td>
+                          <td>{money(p.amountCents, p.currency)}</td>
+                          <td>{bankLabel(p.status)}{p.status === "failed" && <div>Check your bank details in Stripe.</div>}</td>
+                          <td>{["failed","canceled"].includes(p.status) ? "—" : p.arrivalDate}</td>
+                        </tr>
+                      ))}</tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            )}
             <section className="app-panel">
               <h2>Install rewards</h2>
               {(report.installTotals ?? []).length === 0 ? (

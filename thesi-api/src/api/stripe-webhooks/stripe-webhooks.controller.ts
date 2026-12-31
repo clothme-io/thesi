@@ -21,6 +21,25 @@ export class StripeWebhooksController {
     private readonly webhooks: StripeWebhooksService,
   ) {}
 
+  @Post('webhooks/connect')
+  @HttpCode(HttpStatus.OK)
+  async connect(
+    @Req() req: RawBodyRequest<Request>,
+    @Headers('stripe-signature') signature?: string,
+  ) {
+    let event;
+    try {
+      event = this.stripe.constructConnectEvent(req.rawBody, signature);
+    } catch {
+      throw new BadRequestException('Invalid Connect webhook');
+    }
+    return {
+      status: HttpStatus.OK,
+      error: null,
+      data: await this.webhooks.handleEvent(event),
+    };
+  }
+
   @Post('webhooks')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -32,6 +51,8 @@ export class StripeWebhooksController {
   ) {
     try {
       const event = this.stripe.constructWebhookEvent(req.rawBody, signature);
+      if (event.account || event.type.startsWith('payout.'))
+        throw new BadRequestException('Unexpected platform event');
       const data = await this.webhooks.handleEvent(event);
       return { status: HttpStatus.OK, error: null, data };
     } catch (error) {

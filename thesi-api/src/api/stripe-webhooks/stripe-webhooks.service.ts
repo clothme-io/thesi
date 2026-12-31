@@ -1,3 +1,4 @@
+import { BankPayoutService } from './bank-payout.service';
 import {RewardPayoutService} from '../commission-earnings/reward-payout.service';
 import { Optional, Inject, Injectable, Logger } from '@nestjs/common';
 import type Stripe from 'stripe';
@@ -20,6 +21,7 @@ export class StripeWebhooksService {
     @Inject(STRIPE_WEBHOOK_REPOSITORY)
     private readonly webhooks: StripeWebhookRepository,
     @Optional() private readonly rewards?:RewardPayoutService,
+    @Optional() private readonly bank?: BankPayoutService,
   ) {}
 
   async handleEvent(event: Stripe.Event): Promise<WebhookHandleResult> {
@@ -30,6 +32,15 @@ export class StripeWebhooksService {
     await this.rewards?.reconcile(event);
     let action = 'ignored';
     switch (event.type) {
+      case 'payout.created':
+      case 'payout.updated':
+      case 'payout.paid':
+      case 'payout.failed':
+      case 'payout.canceled':
+      case 'payout.reconciliation_completed':
+        if (!this.bank) throw new Error('Bank payout tracking unavailable');
+        action = await this.bank.record(event);
+        break;
       case 'payment_intent.succeeded':
         action = await this.onPaymentIntentSucceeded(
           event.data.object as Stripe.PaymentIntent,

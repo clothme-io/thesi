@@ -155,6 +155,7 @@ export class CommissionEarningsService implements OnApplicationBootstrap {
         sql`false`,
         sql`o.creator_user_id=${user.sub}`,
         sql`i.creator_user_id=${user.sub}`,
+        user.sub,
       );
     const w = workspaceContext.getStore();
     if (
@@ -200,11 +201,26 @@ export class CommissionEarningsService implements OnApplicationBootstrap {
     baseFundScope: SQL = sql`false`,
     baseObligationScope: SQL = sql`false`,
     installScope: SQL = sql`false`,
+    creatorId?: string,
   ) {
     // Aggregate the entire scope; the line list is a bounded recent preview, never the basis of totals.
     const rewards=this.config.get('THESI_REWARD_PAYOUTS_ENABLED')===true;
     const ledger=rewards || (await db.execute(sql`SELECT to_regclass('thesi.reward_payout') IS NOT NULL AS ready`)).rows[0]?.ready;
     const payout=(kind:'sale'|'install',id:SQL)=>ledger?sql`(SELECT p.state FROM thesi.reward_payout p WHERE p.kind=${kind} AND p.source_id=${id})`:sql`NULL::text`;
+    const bankReady=(await db.execute(sql`SELECT to_regclass('thesi.creator_bank_payout') IS NOT NULL AS ready`)).rows[0]?.ready;
+    const bankPayouts=creatorId && bankReady ? (await db.execute(sql`
+      SELECT amount_cents::text AS "amountCents", currency, status, automatic,
+        arrival_date::text AS "arrivalDate", created_at AS "createdAt"
+      FROM thesi.creator_bank_payout WHERE creator_id=${creatorId}
+      ORDER BY created_at DESC,payout_id DESC LIMIT 50`)).rows : undefined;
+    // Show only the matching reward's status to a brand, never the creator's batch amount.
+    const bankStatus=(kind:'sale'|'install',id:SQL,creator:SQL)=>ledger && bankReady ? sql`(
+      SELECT b.status FROM thesi.reward_payout p
+      JOIN thesi.creator_bank_transfer m ON m.transfer_id=p.transfer_id AND m.account_id=p.destination AND m.amount_cents=p.amount_cents
+      JOIN thesi.creator_bank_payout b USING(account_id,payout_id)
+      WHERE p.kind=${kind} AND p.source_id=${id} AND p.state='transferred' AND b.automatic
+        AND b.currency='usd' AND p.creator_id=b.creator_id AND b.creator_id=${creator}
+      ORDER BY b.created_at DESC,b.event_time DESC LIMIT 1)` : sql`NULL::text`;
     const cte=sql`WITH latest AS (SELECT DISTINCT ON(e.order_line_id) e.*, ${payout('sale',sql`e.order_line_id`)} AS payout_state FROM thesi.commission_earning_event e WHERE ${scope} ORDER BY e.order_line_id,e.revision DESC)`;
     const installs=sql`WITH scoped_installs AS (SELECT i.*, (SELECT s.payment_snapshot#>>'{hybrid,affiliate,payoutHandler}' FROM thesi.campaign_acceptance_snapshot s WHERE s.id=i.acceptance_snapshot_id) AS handler,${payout('install',sql`i.event_id`)} AS payout_state FROM thesi.commission_install_event i WHERE ${installScope})`;
     const hasSettlement = (
@@ -267,7 +283,7 @@ export class CommissionEarningsService implements OnApplicationBootstrap {
       : [];
     const lines = (
       await db.execute(
-        sql`${cte} SELECT event_id AS "eventId",source, (SELECT s.payment_snapshot#>'{hybrid,affiliate}' FROM thesi.creator_click_grant g JOIN thesi.creator_tracking_link l ON l.id=g.tracking_link_id JOIN thesi.campaign_acceptance_snapshot s ON s.id=l.acceptance_snapshot_id WHERE g.id=latest.receipt_id) AS affiliate,payout_state AS "payoutState",(SELECT full_name FROM public.thesi_users u WHERE u.id=latest.creator_user_id) AS "creatorName",(SELECT name FROM thesi.campaign c WHERE c.id=latest.campaign_id) AS "campaignName",order_line_id AS "orderLineId",campaign_id AS "campaignId",currency,accrued_cents::text AS "accruedCents",state,reasons,received_at AS "updatedAt" FROM latest ORDER BY received_at DESC,order_line_id LIMIT 100`,
+        sql`${cte} SELECT event_id AS "eventId",source, (SELECT s.payment_snapshot#>'{hybrid,affiliate}' FROM thesi.creator_click_grant g JOIN thesi.creator_tracking_link l ON l.id=g.tracking_link_id JOIN thesi.campaign_acceptance_snapshot s ON s.id=l.acceptance_snapshot_id WHERE g.id=latest.receipt_id) AS affiliate,payout_state AS "payoutState",${bankStatus('sale',sql`latest.order_line_id`,sql`latest.creator_user_id`)} AS "bankStatus",(SELECT full_name FROM public.thesi_users u WHERE u.id=latest.creator_user_id) AS "creatorName",(SELECT name FROM thesi.campaign c WHERE c.id=latest.campaign_id) AS "campaignName",order_line_id AS "orderLineId",campaign_id AS "campaignId",currency,accrued_cents::text AS "accruedCents",state,reasons,received_at AS "updatedAt" FROM latest ORDER BY received_at DESC,order_line_id LIMIT 100`,
       )
     ).rows;
     const installTotals = hasInstallEvents
@@ -287,7 +303,7 @@ export class CommissionEarningsService implements OnApplicationBootstrap {
     const installLines = hasInstallEvents
       ? (
           await db.execute(sql`
-            ${installs} SELECT CASE WHEN handler IS DISTINCT FROM 'thesi' AND ${rewards} THEN 'Existing payment arrangement' END AS blocked,event_id AS "eventId",payout_state AS "payoutState",(SELECT full_name FROM public.thesi_users u WHERE u.id=i.creator_user_id) AS "creatorName",(SELECT name FROM thesi.campaign c WHERE c.id=i.campaign_id) AS "campaignName",campaign_id AS "campaignId",creator_user_id AS "creatorUserId",
+            ${installs} SELECT CASE WHEN handler IS DISTINCT FROM 'thesi' AND ${rewards} THEN 'Existing payment arrangement' END AS blocked,event_id AS "eventId",payout_state AS "payoutState",${bankStatus('install',sql`i.event_id`,sql`i.creator_user_id`)} AS "bankStatus",(SELECT full_name FROM public.thesi_users u WHERE u.id=i.creator_user_id) AS "creatorName",(SELECT name FROM thesi.campaign c WHERE c.id=i.campaign_id) AS "campaignName",campaign_id AS "campaignId",creator_user_id AS "creatorUserId",
               to_jsonb(i)->>'conversion_event' AS "conversionEvent",
               currency,accrued_cents::text AS "accruedCents",state,reasons,received_at AS "updatedAt"
             FROM scoped_installs i
@@ -296,7 +312,8 @@ export class CommissionEarningsService implements OnApplicationBootstrap {
         ).rows
       : [];
     return {
-      rewardTestMode:rewards,
+      bankPayouts,
+      rewardTestMode:rewards || !!bankPayouts?.length,
       canApproveRewards: rewards && workspaceContext.getStore()?.role==='owner',
       totals,
       installTotals,

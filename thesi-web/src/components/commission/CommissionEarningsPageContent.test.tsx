@@ -67,3 +67,18 @@ it("renders sale and install event lines returned by the report", async () => {
   expect(screen.getByText("qualified_sale_pending_review")).toBeTruthy();
   expect(screen.getByText("qualified_install_pending_review")).toBeTruthy();
 });
+
+it("shows bank history separately from rewards", async () => {
+  const manual = { amountCents: "450", currency: "usd", automatic: false,
+    status: "paid", createdAt: "2026-12-31T12:00:00Z", arrivalDate: "2027-01-04" };
+  request.mockResolvedValue({
+    totals: [], installTotals: [], settlementTotals: [], baseTotals: [],
+    lines: [], installLines: [], bankPayouts: [manual,
+      { ...manual, amountCents: "150", automatic: true, status: "failed" }],
+  });
+  render(<CommissionEarningsPageContent />);
+  expect(await screen.findByText("Paid to bank")).toBeTruthy();
+  expect(screen.getByText("Check your bank details in Stripe.")).toBeTruthy();
+  expect(screen.getByText("$4.50")).toBeTruthy();
+  expect(screen.getByText("2027-01-04")).toBeTruthy();
+});

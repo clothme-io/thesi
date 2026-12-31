@@ -340,6 +340,15 @@ export class StripeService {
     return Boolean(this.stripe && secret);
   }
 
+  constructConnectEvent(raw: Buffer | undefined, signature: string | undefined): Stripe.Event {
+    const secret=this.configService.get<string>('STRIPE_CONNECT_WEBHOOK_SECRET')?.trim();
+    if (!secret || !raw?.length || !signature || secret===this.configService.get<string>('STRIPE_WEBHOOK_SECRET')?.trim())
+      throw new Error('Missing Connect webhook configuration or signature');
+    const event=Stripe.webhooks.constructEvent(raw,signature,secret);
+    if (!event.account || event.livemode || !event.type.startsWith('payout.')) throw new Error('Unexpected Connect event');
+    return event;
+  }
+
   /**
    * Verify a Stripe webhook signature when configured.
    * Without Stripe configured, parse unsigned payloads for local fixtures only.
@@ -356,14 +365,14 @@ export class StripeService {
       .get<string>('STRIPE_WEBHOOK_SECRET')
       ?.trim();
 
-    if (this.stripe) {
+    if (this.stripe || secret) {
       if (!secret) {
         throw new Error('STRIPE_WEBHOOK_SECRET is required when Stripe is configured');
       }
       if (!signature) {
         throw new Error('Stripe-Signature header is required');
       }
-      return this.stripe.webhooks.constructEvent(rawBody, signature, secret);
+      return Stripe.webhooks.constructEvent(rawBody, signature, secret);
     }
 
     if (this.configService.get<string>('NODE_ENV') === 'production') {
