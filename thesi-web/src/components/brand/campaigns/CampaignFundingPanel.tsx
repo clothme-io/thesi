@@ -16,6 +16,8 @@ export type CampaignFundingStatus = {
   obligations: {
     id: string;
     creatorName: string;
+    creatorId: string;
+    hasApprovedContent: boolean;
     amountCents: string;
     acceptedWorkAt: string | null;
     cancelledAt?: string | null;
@@ -35,8 +37,10 @@ const money = (n: number) =>
 export function CampaignFundingPanel({
   campaign,
   onStatusChange,
+  approvedCreators,
 }: {
   campaign: BrandCampaign;
+  approvedCreators?: ReadonlySet<string>;
   onStatusChange?: (status: CampaignFundingStatus | null) => void;
 }) {
   const { authenticatedRequest } = useAuth();
@@ -47,6 +51,7 @@ export function CampaignFundingPanel({
   const [providerId, setProviderId] = useState("");
   const [recoveryReason, setRecoveryReason] = useState("");
   const [confirm, setConfirm] = useState(false);
+  const [releaseId, setReleaseId] = useState("");
   const [notes, setNotes] = useState<Record<string, string>>({});
   const load = useCallback(async () => {
     if(!canManageFunds){
@@ -214,6 +219,8 @@ export function CampaignFundingPanel({
                   {o.payoutState?.replaceAll("_", " ") ??
                     "Awaiting work acceptance"}
                   {!o.acceptedWorkAt && !o.cancelledAt && (
+                    !(approvedCreators?.has(o.creatorId) ?? o.hasApprovedContent) ?
+                      <p>Approve this creator’s submitted content before releasing payment.</p> :
                     <>
                       <label className="workspace-field">
                         <span>Work accepted for {o.creatorName}</span>
@@ -229,15 +236,21 @@ export function CampaignFundingPanel({
                       <button
                         className="crm-btn-primary"
                         disabled={busy || !notes[o.id]?.trim()}
-                        onClick={() =>
-                          void act("accept-work", {
-                            obligationId: o.id,
-                            note: notes[o.id],
-                          })
-                        }
+                        onClick={() => setReleaseId(o.id)}
                       >
                         Accept work and release {money(Number(o.amountCents))}
                       </button>
+                      {releaseId === o.id && (
+                        <div role="dialog" aria-label="Confirm base payment">
+                          <p>Release {money(Number(o.amountCents))} to {o.creatorName} from the campaign deposit?</p>
+                          <button type="button" className="crm-btn-secondary" onClick={() => setReleaseId("")}>Cancel</button>
+                          <button type="button" className="crm-btn-primary" disabled={busy || !notes[o.id]?.trim()}
+                            onClick={() => {
+                              setReleaseId("");
+                              void act("accept-work", { obligationId: o.id, note: notes[o.id] });
+                            }}>Confirm payment</button>
+                        </div>
+                      )}
                     </>
                   )}
                 </div>

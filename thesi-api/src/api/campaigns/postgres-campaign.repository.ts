@@ -485,6 +485,9 @@ export class PostgresCampaignRepository implements CampaignRepository {
         failureReason: input.failureReason ?? null,
       })
       .onConflictDoUpdate({
+        // A late failure must never overwrite a completed or reconciled payment.
+        setWhere: sql`${schema.creatorPayout.status} = 'failed' OR
+          (${schema.creatorPayout.status} = 'charged' AND ${schema.creatorPayout.stripePaymentIntentId} = ${input.stripePaymentIntentId ?? null})`,
         target: [
           schema.creatorPayout.campaignId,
           schema.creatorPayout.creatorUserId,
@@ -502,6 +505,11 @@ export class PostgresCampaignRepository implements CampaignRepository {
         },
       })
       .returning();
+    if (!row) {
+      const current = await this.getCreatorPayout(input.campaignId, input.creatorUserId);
+      if (current) return current;
+      throw new BadRequestException('Could not verify payment status.');
+    }
     return this.toCreatorPayout(row);
   }
 

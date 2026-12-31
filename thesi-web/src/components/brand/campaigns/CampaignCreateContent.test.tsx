@@ -2,7 +2,8 @@ import { EMPTY_CREATOR_BENEFITS } from "@/lib/brand-campaigns/types";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BrandCampaign, CampaignInput } from "@/lib/brand-campaigns/types";
+import type { CampaignInput } from "@/lib/brand-campaigns/storage";
+import type { BrandCampaign } from "@/lib/brand-campaigns/types";
 
 const createCampaign = vi.fn();
 const createDraftCampaign = vi.fn();

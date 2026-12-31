@@ -1,4 +1,6 @@
 import { workspaceWrite, workspaceFilter } from '../brand-workspaces/workspace-context';
+import { campaignPayoutCents } from 'src/shared/platform-fee/platform-fee.util';
+import { isAttributedCommissionPayment } from '../campaigns/commission-payment';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, or, sql } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -78,8 +80,17 @@ export class PostgresInvitesRepository implements InvitesRepository {
 
   async listCampaignInvites(brandUserId: string, campaignId?: string) {
     const rows = await this.db
-      .select()
+      .select({
+        invite: schema.campaignInvite,
+        payment: schema.campaignAcceptanceSnapshot.paymentSnapshot,
+      })
       .from(schema.campaignInvite)
+      .leftJoin(schema.campaignAcceptanceSnapshot, and(
+        workspaceFilter(schema.campaignAcceptanceSnapshot),
+        eq(schema.campaignAcceptanceSnapshot.brandUserId, schema.campaignInvite.brandUserId),
+        sql`${schema.campaignAcceptanceSnapshot.campaignId}::text = ${schema.campaignInvite.campaignId}`,
+        eq(schema.campaignAcceptanceSnapshot.creatorUserId, schema.campaignInvite.creatorUserId),
+      ))
       .where(
         campaignId
           ? and(
@@ -89,7 +100,15 @@ export class PostgresInvitesRepository implements InvitesRepository {
           : and(workspaceFilter(schema.campaignInvite), eq(schema.campaignInvite.brandUserId, brandUserId)),
       )
       .orderBy(desc(schema.campaignInvite.sentAt));
-    return rows.map((row) => this.toCampaignInvite(row));
+    return rows.map(({ invite, payment }) => {
+      const record = this.toCampaignInvite(invite);
+      if (invite.status !== 'accepted' || !payment) return record;
+      return {
+        ...record,
+        acceptedCommission: isAttributedCommissionPayment(payment),
+        acceptedPayoutCents: campaignPayoutCents(payment),
+      };
+    });
   }
 
   async findCampaignInviteByEmail(campaignId: string, creatorEmail: string) {

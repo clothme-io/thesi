@@ -95,7 +95,7 @@ function isOptionalNonNegativeMoney(raw: string): boolean {
 }
 
 export function centsToInput(cents?: number): string {
-  if (!cents) return "";
+  if (cents == null) return "";
   const dollars = cents / 100;
   return `$${Number.isInteger(dollars) ? dollars : dollars.toFixed(2)}`;
 }
@@ -544,6 +544,7 @@ export function formPayoutCents(
 }
 
 export function buildCampaignPayment(input: {
+  draft?: boolean;
   model: BrandCampaignPaymentModel;
   flatAmount: string;
   milestoneStructure: BrandCampaignMilestoneStructure;
@@ -568,12 +569,12 @@ export function buildCampaignPayment(input: {
         : {}),
     };
     const error = paymentFormError(input.model, [], form);
-    if (error) throw new Error(error);
+    if (!input.draft && error) throw new Error(error);
     const hybrid = completeHybridPayment(form);
     return {
       model: input.model,
       hybrid: {
-        ...(form.baseEnabled ? { base: { ...hybrid.base!, enabled: true, trigger: "content_accepted", customTrigger: undefined } } : {}),
+        ...(form.baseEnabled ? { base: { ...hybrid.base!, enabled: (hybrid.base?.amountCents ?? 0) > 0, trigger: "content_accepted", customTrigger: undefined } } : {}),
         affiliate: { ...hybrid.affiliate!, enabled: true,
           ...(form.affiliateType === "fixed_amount_per_sale"
             ? { commissionPercent: undefined }
@@ -611,7 +612,7 @@ export function buildCampaignPayment(input: {
   }
   return {
     model: input.model,
-    flatRateCents: parseMoneyToCents(input.flatAmount),
+    ...(input.flatAmount.trim() ? { flatRateCents: parseMoneyToCents(input.flatAmount) } : {}),
     ...(notes ? { notes } : {}),
   };
 }

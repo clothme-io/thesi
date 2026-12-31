@@ -135,7 +135,10 @@ export class CampaignFundingService
     ).rows[0];
     const obligations = (
       await this.db.execute(
-        sql`SELECT b.id,b.creator_user_id AS "creatorId",s.creator_name AS "creatorName",b.amount_cents::text AS "amountCents",b.accepted_work_at AS "acceptedWorkAt",b.acceptance_note AS "acceptanceNote",b.cancelled_at AS "cancelledAt",o.state AS "payoutState" FROM thesi.campaign_base_obligation b JOIN thesi.campaign_acceptance_snapshot s ON s.id=b.snapshot_id LEFT JOIN thesi.campaign_fund_operation o ON o.obligation_id=b.id WHERE b.campaign_id=${id}::uuid ORDER BY b.created_at`,
+        sql`SELECT b.id, EXISTS (
+          SELECT 1 FROM thesi.campaign_content_submission s
+          WHERE s.campaign_id=b.campaign_id AND s.creator_user_id=b.creator_user_id AND s.status='approved'
+        ) AS "hasApprovedContent", b.creator_user_id AS "creatorId",s.creator_name AS "creatorName",b.amount_cents::text AS "amountCents",b.accepted_work_at AS "acceptedWorkAt",b.acceptance_note AS "acceptanceNote",b.cancelled_at AS "cancelledAt",o.state AS "payoutState" FROM thesi.campaign_base_obligation b JOIN thesi.campaign_acceptance_snapshot s ON s.id=b.snapshot_id LEFT JOIN thesi.campaign_fund_operation o ON o.obligation_id=b.id WHERE b.campaign_id=${id}::uuid ORDER BY b.created_at`,
       )
     ).rows;
     const entries = (
@@ -243,6 +246,17 @@ export class CampaignFundingService
     await this.process(String(operation.id));
     return this.status(userId, id);
   }
+  private async requireApprovedContent(db: Pick<Db, 'execute'>, campaignId: string, creatorId: string) {
+    const result = await db.execute(sql`
+      SELECT id FROM thesi.campaign_content_submission
+      WHERE campaign_id = ${campaignId}::uuid AND creator_user_id = ${creatorId}
+        AND status = 'approved' LIMIT 1 FOR SHARE
+    `);
+    if (!result.rows.length) {
+      throw new BadRequestException('Approve a submitted draft from this creator before releasing payment.');
+    }
+  }
+
   async acceptWork(
     userId: string,
     id: string,
@@ -262,6 +276,7 @@ export class CampaignFundingService
       if (!b) throw new NotFoundException('Creator base obligation not found');
       if (b.cancelled_at)
         throw new ConflictException('This base obligation was cancelled');
+      await this.requireApprovedContent(tx, id, b.creator_user_id);
       if (!b.accepted_work_at)
         await tx.execute(
           sql`UPDATE thesi.campaign_base_obligation SET accepted_work_at=now(),accepted_work_by=${userId},acceptance_note=${note.trim()} WHERE id=${obligationId}::uuid`,
@@ -478,6 +493,7 @@ export class CampaignFundingService
               Number(b.amount_cents) !== Number(op.amount_cents)
             )
               throw new Error('Brand work acceptance is required');
+            await this.requireApprovedContent(tx, op.campaign_id, b.creator_user_id);
             if (!args.destination) {
               const ready = await this.connect.getCreatorPayoutReadiness(
                 b.creator_user_id,

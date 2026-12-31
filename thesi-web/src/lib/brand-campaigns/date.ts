@@ -7,3 +7,27 @@ export function toDateInputValue(raw: string): string {
   if (Number.isNaN(parsed.getTime())) return "";
   return parsed.toISOString().slice(0, 10);
 }
+
+function toLocalDateInputValue(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function todayDateInputValue(): string {
+  return toLocalDateInputValue(new Date());
+}
+
+export function oneMonthFromDateInputValue(value: string): string {
+  const [year, month, day] = value.split("-").map(Number);
+  if (!year || !month || !day) return value;
+  const lastDay = new Date(year, month + 1, 0).getDate();
+  const date = new Date(year, month, Math.min(day, lastDay));
+  return toLocalDateInputValue(date);
+}
+
+export function clampStartDate(value: string): string {
+  const today = todayDateInputValue();
+  return value && value >= today ? value : today;
+}

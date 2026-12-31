@@ -7,6 +7,7 @@ import {
 } from './commission-payment';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Inject,
   Injectable,
@@ -390,10 +391,6 @@ export class CampaignsService {
       throw new NotFoundException('Campaign not found');
     }
 
-    if (isAttributedCommissionPayment(campaign.payment)) {
-      throw new BadRequestException('Base + Commission records payment terms only. Commission settlements are not available yet.');
-    }
-
     const creatorUserId = input.creatorUserId.trim();
     const existing = await this.campaigns.getCreatorPayout(
       campaignId,
@@ -417,6 +414,22 @@ export class CampaignsService {
         'Creator must accept the campaign invite before they can be paid',
       );
     }
+    if (invite.acceptedCommission) {
+      throw new BadRequestException('Use the commission settlement flow for this creator.');
+    }
+    const amountCents = invite.acceptedPayoutCents;
+    if (!amountCents || !Number.isSafeInteger(amountCents) || amountCents < 1) {
+      throw new BadRequestException('No payable amount was found in the terms this creator accepted.');
+    }
+    if (input.amountCents != null && input.amountCents !== amountCents) {
+      throw new ConflictException('Confirm the amount in the accepted campaign terms.');
+    }
+    if (existing && (existing.amountCents !== amountCents ||
+        !['failed', 'charged'].includes(existing.status) ||
+        (existing.status === 'charged') !== Boolean(existing.stripePaymentIntentId) ||
+        Date.now() - Date.parse(existing.createdAt) >= 23 * 3600000)) {
+      throw new ConflictException('Review the previous payment before retrying.');
+    }
     const hasApprovedContent =
       await this.campaigns.hasApprovedContentSubmission(
         campaignId,
@@ -437,16 +450,9 @@ export class CampaignsService {
       );
     }
 
-    const defaultAmount = campaignPayoutCents(
-      campaign.payment as CampaignPaymentForFee,
-    );
-    const amountCents = input.amountCents ?? defaultAmount;
-    if (amountCents <= 0) {
-      throw new BadRequestException(
-        'Payout amount must be greater than zero',
-      );
+    if (existing && existing.stripeDestinationAccountId !== readiness.accountId) {
+      throw new ConflictException('Review the changed payout account before retrying.');
     }
-
     const chargeContext = await this.billing.resolveChargeContext(userId);
     if (!chargeContext) {
       throw new BadRequestException(
@@ -834,10 +840,23 @@ export class CampaignsService {
   ): UpsertCampaignDto {
     const now = new Date();
     const defaultStartDate = existing?.startDate ?? formatDateOnly(now);
+    const start = dto.startDate ? new Date(dto.startDate) : now;
     const defaultEndDate =
-      existing?.endDate ?? formatDateOnly(addMonths(now, 1));
+      existing?.endDate ??
+      formatDateOnly(addMonths(Number.isNaN(start.getTime()) ? now : start, 1));
     const requirements = dto.requirements ?? existing?.requirements;
-    const payment = dto.payment ?? existing?.payment;
+    let payment = dto.payment ?? existing?.payment;
+    const base = payment?.hybrid?.base;
+    if (payment && isAttributedCommissionPayment(payment) && base?.enabled &&
+        (base.amountCents ?? 0) === 0) {
+      payment = {
+        ...payment,
+        hybrid: {
+          ...payment.hybrid,
+          base: { ...base, enabled: false, amountCents: 0 },
+        },
+      };
+    }
     const benefits = dto.creatorBenefits ?? existing?.creatorBenefits;
     const contentRights = dto.contentRights ?? existing?.contentRights;
 
@@ -1021,7 +1040,8 @@ function isAllowedMime(mime: string): boolean {
 
 function addMonths(date: Date, months: number): Date {
   const next = new Date(date);
-  next.setMonth(next.getMonth() + months);
+  next.setUTCMonth(next.getUTCMonth() + months + 1, 0);
+  next.setUTCDate(Math.min(date.getUTCDate(), next.getUTCDate()));
   return next;
 }
 

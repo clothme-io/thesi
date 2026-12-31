@@ -8,7 +8,7 @@ import {
   type CreativeDirectionFormState,
 } from "@/lib/brand-campaigns/creative-direction";
 import { useEffect, useState } from "react";
-import { toDateInputValue } from "@/lib/brand-campaigns/date";
+import { toDateInputValue, clampStartDate, oneMonthFromDateInputValue, todayDateInputValue } from "@/lib/brand-campaigns/date";
 import type { CampaignInput } from "@/lib/brand-campaigns/storage";
 import {
   buildCampaignPayment,
@@ -132,30 +132,6 @@ function toggleArrayItem<T>(items: T[], item: T): T[] {
     : [...items, item];
 }
 
-function toLocalDateInputValue(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function todayDateInputValue(): string {
-  return toLocalDateInputValue(new Date());
-}
-
-function oneMonthFromDateInputValue(value: string): string {
-  const [year, month, day] = value.split("-").map(Number);
-  if (!year || !month || !day) return value;
-  const date = new Date(year, month - 1, day);
-  date.setMonth(date.getMonth() + 1);
-  return toLocalDateInputValue(date);
-}
-
-function clampStartDate(value: string): string {
-  const today = todayDateInputValue();
-  return value && value >= today ? value : today;
-}
-
 export type DraftCampaignFormState = {
   merchantProducts?: ProductSelection[];multiProductAgreement?:boolean;
   name: string;
@@ -229,7 +205,7 @@ export function draftFormFromCampaign(
   };
 }
 
-export function draftFormToInput(form: DraftCampaignFormState): CampaignInput {
+export function draftFormToInput(form: DraftCampaignFormState, draft = false): CampaignInput {
   return {
     name: form.name.trim() || "Untitled campaign",
     description: form.description.trim() || null,
@@ -260,6 +236,7 @@ export function draftFormToInput(form: DraftCampaignFormState): CampaignInput {
       form.multiProductAgreement,
     ),
     payment: buildCampaignPayment({
+      draft,
       model: form.paymentModel,
       flatAmount: form.flatAmount,
       milestoneStructure: form.milestoneStructure,

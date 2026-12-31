@@ -24,6 +24,8 @@ export type CampaignInviteRecord = {
   campaignName: string;
   brandName: string;
   creatorId?: string;
+  acceptedPayoutCents?: number;
+  acceptedCommission?: boolean;
   creatorEmail: string;
   creatorName: string;
   external: boolean;

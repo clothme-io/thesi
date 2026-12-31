@@ -18,3 +18,12 @@ it('hydrates legacy agreements without injecting new rules',()=>{
  vi.stubEnv('NEXT_PUBLIC_COMMISSION_RULES_ENABLED','true');
  expect(hybridPaymentToForm({model:'commission',hybrid:{affiliate:{enabled:true,commissionType:'percentage_of_sale',currency:'USD'}}}).commissionRules).toBeUndefined();
 });
+
+it("calculates deposits from saved currency-formatted base amounts", () => {
+  render(<CommissionPaymentBuilder
+    creatorCapacity="3"
+    value={{ ...defaultHybridPaymentForm(), baseEnabled: true, baseAmount: "$100" }}
+    onChange={() => {}}
+  />);
+  expect(screen.getByText(/Base deposit before launch/)).toHaveTextContent("$300.00");
+});

@@ -144,6 +144,15 @@ export async function verifyFunding({
     assert.equal(state.committedCents, 20000);
     assert.equal(state.unfilledSlotCents, 10000);
     const [first, second] = state.obligations;
+    for (const obligation of [first, second]) {
+      await assert.rejects(service.acceptWork("owner", c.id, obligation.id, "Note only"), /Approve a submitted/);
+      await query(
+        `INSERT INTO thesi.campaign_content_submission
+          (campaign_id,creator_user_id,status,original_name,size_bytes,content_type,storage_provider,storage_key)
+         VALUES ($1,$2,'approved','fixture.mp4',10,'video/mp4','local',$3)`,
+        [c.id, obligation.creatorId, obligation.id],
+      );
+    }
     await assert.rejects(
       service.acceptWork("owner", c.id, first.id, ""),
       /Record/,

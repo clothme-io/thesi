@@ -41,6 +41,7 @@ export type CampaignContentReviewItem = {
 type Props = {
   campaignId: string;
   canSubmit: boolean;
+  onApproved?: () => Promise<void>;
 };
 
 const STATUS_LABELS: Record<ReviewStatus, string> = {
@@ -59,7 +60,7 @@ const EVENT_LABELS: Record<ReviewEvent["type"], string> = {
   rejected: "Rejected",
 };
 
-export function CampaignContentReview({ campaignId, canSubmit }: Props) {
+export function CampaignContentReview({ campaignId, canSubmit, onApproved }: Props) {
   const { authenticatedRequest, authenticatedBinaryRequest, session } = useAuth();
   const isBrand = session?.user.role === "brand";
   const [items, setItems] = useState<CampaignContentReviewItem[]>([]);
@@ -369,6 +370,7 @@ export function CampaignContentReview({ campaignId, canSubmit }: Props) {
                         );
                         setSelected(next.item);
                         setComment("");
+                        await onApproved?.();
                         await load();
                       })
                     }

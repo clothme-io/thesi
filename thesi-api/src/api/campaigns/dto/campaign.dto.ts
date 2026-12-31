@@ -729,7 +729,7 @@ export class PayCreatorDto {
   creatorUserId: string;
 
   @ApiPropertyOptional({
-    description: 'Defaults to campaign payout cents from payment model',
+    description: 'If provided, must match the payout in the creator’s accepted terms',
   })
   @IsOptional()
   @IsInt()

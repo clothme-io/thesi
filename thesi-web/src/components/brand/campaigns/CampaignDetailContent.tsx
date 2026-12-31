@@ -280,7 +280,7 @@ export function CampaignDetailContent() {
   const confirmPayoutInvite =
     invites.find((invite) => invite.creatorId === confirmPayoutCreatorId) ??
     null;
-  const payoutLabel = getCampaignBudgetLabel(campaign);
+  const payoutLabel = formatMoney(confirmPayoutInvite?.acceptedPayoutCents ?? 0);
 
   const refreshInvites = () => {
     void reloadInvites(campaign.id);
@@ -292,7 +292,7 @@ export function CampaignDetailContent() {
     try {
       await authenticatedRequest(`/api/campaigns/${campaign.id}/pay-creator`, {
         method: "POST",
-        body: { creatorUserId },
+        body: { creatorUserId, amountCents: confirmPayoutInvite?.acceptedPayoutCents },
       });
       await loadPayouts();
     } catch (requestError) {
@@ -352,7 +352,7 @@ export function CampaignDetailContent() {
     setLifecycleError("");
     setSaveMessage("");
     try {
-      const payload = draftFormToInput(form);
+      const payload = draftFormToInput(form, true);
       await updateDraftCampaign(campaign.id, payload);
       let fileUploadFailed = false;
       for (const file of pendingFiles) {
@@ -598,6 +598,7 @@ export function CampaignDetailContent() {
           <CampaignFundingPanel
             campaign={campaign}
             onStatusChange={setFundingStatus}
+            approvedCreators={approvedContentCreatorIds}
           />
         )}
         {publishBlockedByFunding && (
@@ -734,7 +735,7 @@ export function CampaignDetailContent() {
                 {campaignProducts(campaign.payment).map((product) => (
                   <PromotedProductDetails key={product.productId} product={product} />
                 ))}
-                <CampaignContentReview campaignId={campaign.id} canSubmit={false} />
+                <CampaignContentReview campaignId={campaign.id} canSubmit={false} onApproved={loadApprovedContentCreators} />
                 <CampaignPublishedContent campaignId={campaign.id} canAttach={false} />
               </div>
               <div className="crm-detail-panel" style={{ marginBottom: 16 }}>
@@ -780,7 +781,7 @@ export function CampaignDetailContent() {
                       !invite.external &&
                       invite.status === "accepted" &&
                       hasApprovedContent &&
-                      payout?.status !== "transferred";
+                      (!payout || payout.status === "charged" || payout.status === "failed");
                     return (
                       <div className="crm-meta-row" key={invite.id}>
                         <span>
@@ -829,13 +830,15 @@ export function CampaignDetailContent() {
                             <button
                               type="button"
                               className="inbox-btn-text"
-                              disabled={isAttributedCommissionPayment(campaign.payment) || payingCreatorId === invite.creatorId}
+                              disabled={invite.acceptedCommission || !invite.acceptedPayoutCents || Boolean(payingCreatorId)}
                               onClick={() =>
                                 setConfirmPayoutCreatorId(invite.creatorId!)
                               }
                             >
-                              {isAttributedCommissionPayment(campaign.payment)
-                                ? "Commission payouts coming soon"
+                              {invite.acceptedCommission
+                                ? "Commission settlement"
+                                : !invite.acceptedPayoutCents
+                                ? "No confirmed payout amount"
                                 : payingCreatorId === invite.creatorId
                                 ? "Paying…"
                                 : "Pay creator"}
@@ -853,7 +856,7 @@ export function CampaignDetailContent() {
           <div className="crm-detail-grid">
             <div className="crm-detail-panel">
               {campaignProducts((displayedCampaign ?? campaign).payment).map(p=><PromotedProductDetails key={p.productId} product={p}/>)}
-              <CampaignContentReview campaignId={campaign.id} canSubmit={false} />
+              <CampaignContentReview campaignId={campaign.id} canSubmit={false} onApproved={loadApprovedContentCreators} />
               <CampaignPublishedContent campaignId={campaign.id} canAttach={false} />
               <h3>
                 Campaign summary{" "}
@@ -1057,7 +1060,7 @@ export function CampaignDetailContent() {
                       !invite.external &&
                       invite.status === "accepted" &&
                       hasApprovedContent &&
-                      payout?.status !== "transferred";
+                      (!payout || payout.status === "charged" || payout.status === "failed");
                     return (
                       <div className="crm-meta-row" key={invite.id}>
                         <span>
@@ -1106,13 +1109,15 @@ export function CampaignDetailContent() {
                             <button
                               type="button"
                               className="inbox-btn-text"
-                              disabled={isAttributedCommissionPayment(campaign.payment) || payingCreatorId === invite.creatorId}
+                              disabled={invite.acceptedCommission || !invite.acceptedPayoutCents || Boolean(payingCreatorId)}
                               onClick={() =>
                                 setConfirmPayoutCreatorId(invite.creatorId!)
                               }
                             >
-                              {isAttributedCommissionPayment(campaign.payment)
-                                ? "Commission payouts coming soon"
+                              {invite.acceptedCommission
+                                ? "Commission settlement"
+                                : !invite.acceptedPayoutCents
+                                ? "No confirmed payout amount"
                                 : payingCreatorId === invite.creatorId
                                 ? "Paying…"
                                 : "Pay creator"}
@@ -1270,7 +1275,7 @@ export function CampaignDetailContent() {
               method and transfer the creator payout through Stripe.
             </p>
             <div className="crm-meta-row">
-              <span>Campaign payout</span>
+              <span>Accepted campaign payout</span>
               <span>{payoutLabel}</span>
             </div>
             <div

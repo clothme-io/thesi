@@ -502,7 +502,7 @@ async function route(req, b) {
     for (const [uid, name, n] of [
       ["demo-creator-a", "Ada — Demo Creator", 21],
       ["demo-creator-b", "Ben — Demo Creator", 22],
-    ])
+    ]) {
       await invites.createAcceptanceSnapshot({
         campaignId,
         brandUserId: "demo-brand",
@@ -512,6 +512,15 @@ async function route(req, b) {
         source: "campaign_invite",
         sourceId: id(n),
       });
+      // Simulate completed review for the local payment-only demo.
+      await pg.query(
+        `INSERT INTO thesi.campaign_content_submission
+          (campaign_id,creator_user_id,status,original_name,size_bytes,content_type,storage_provider,storage_key,title,submitted_at)
+         VALUES ($1,$2,'approved','demo.mp4',1,'video/mp4','local',$2,'Demo video',now())
+         ON CONFLICT DO NOTHING`,
+        [campaignId, uid],
+      );
+    }
     return funding.status(actor.sub, campaignId);
   }
   if (p === "/settings") return { compactSidebar: false };

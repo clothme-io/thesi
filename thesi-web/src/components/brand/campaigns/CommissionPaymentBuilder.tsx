@@ -7,7 +7,7 @@ import {
   type InstallApp,
   type InstallConversionEvent,
 } from "@/lib/brand-campaigns/install-conversions";
-import type { HybridPaymentFormState } from "@/lib/brand-campaigns/payment-form";
+import { parseMoneyToCents, type HybridPaymentFormState } from "@/lib/brand-campaigns/payment-form";
 import type { BrandCampaignHybridAffiliateType } from "@/lib/brand-campaigns/types";
 
 export function CommissionPaymentBuilder({
@@ -21,6 +21,7 @@ export function CommissionPaymentBuilder({
   onChange: (next: HybridPaymentFormState) => void;
   variant?: "product" | "install";
 }) {
+  const baseCents = value.baseEnabled ? parseMoneyToCents(value.baseAmount) : 0;
   const install =
     variant === "install" || isInstallCommission(value.affiliateType);
   const set = <K extends keyof HybridPaymentFormState>(
@@ -207,8 +208,8 @@ export function CommissionPaymentBuilder({
         </fieldset>
       )}
       <p className="workspace-hint">
-        {value.baseEnabled
-          ? `Base deposit before launch: ${Number(creatorCapacity) > 0 ? new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format((Math.round(Number(value.baseAmount || 0) * 100) * Number(creatorCapacity)) / 100) : "set creator slots"}. Base per creator × creator slots. ClothME holds the deposit, releases each creator’s base after your acceptance of their work, and returns unused slot funds when you close the campaign.`
+        {baseCents > 0
+          ? `Base deposit before launch: ${Number(creatorCapacity) > 0 ? new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format((baseCents * Number(creatorCapacity)) / 100) : "set creator slots"}. Base per creator × creator slots. ClothME holds the deposit, releases each creator’s base after your acceptance of their work, and returns unused slot funds when you close the campaign.`
           : install
             ? "No deposit is required. Selected conversions are recorded as estimates for review."
             : "No deposit is required. Qualifying sales fund creator commission."}{" "}

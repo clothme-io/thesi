@@ -107,6 +107,8 @@ type TestInvite = {
   id: string;
   campaignId: string;
   creatorId?: string;
+  acceptedPayoutCents?: number;
+  acceptedCommission?: boolean;
   creatorName: string;
   external: boolean;
   status: "sent" | "accepted" | "declined";
@@ -497,6 +499,7 @@ describe("CampaignDetailContent lifecycle buttons", () => {
   it("confirms payment only after approved creator content", async () => {
     campaignInvites = [
       {
+        acceptedPayoutCents: 4000,
         id: "invite-1",
         campaignId: "campaign-1",
         creatorId: "creator-1",
@@ -550,6 +553,7 @@ describe("CampaignDetailContent lifecycle buttons", () => {
     expect(await screen.findByText("Alex Creator")).toBeInTheDocument();
     const payButton = await screen.findByRole("button", { name: "Pay creator" });
     await user.click(payButton);
+    expect(screen.getByRole("dialog")).toHaveTextContent("$40.00");
     expect(
       screen.getByRole("dialog", { name: "Confirm creator payment" }),
     ).toBeInTheDocument();
@@ -564,7 +568,7 @@ describe("CampaignDetailContent lifecycle buttons", () => {
         "/api/campaigns/campaign-1/pay-creator",
         expect.objectContaining({
           method: "POST",
-          body: { creatorUserId: "creator-1" },
+          body: { creatorUserId: "creator-1", amountCents: 4000 },
         }),
       );
     });

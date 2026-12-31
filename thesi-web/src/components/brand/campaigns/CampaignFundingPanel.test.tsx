@@ -54,6 +54,8 @@ it("requires a work acceptance note and releases only the selected creator oblig
     obligations: [
       {
         id: "ob1",
+        creatorId: "ada",
+        hasApprovedContent: true,
         creatorName: "Ada",
         amountCents: "10000",
         acceptedWorkAt: null,
@@ -71,6 +73,7 @@ it("requires a work acceptance note and releases only the selected creator oblig
     { target: { value: "Accepted the agreed product video" } },
   );
   fireEvent.click(button);
+  fireEvent.click(await screen.findByRole("button", { name: "Confirm payment" }));
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith(
       "/api/campaign-funding/fixture/accept-work",

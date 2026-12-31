@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   buildCampaignPayment,
+  centsToInput,
+  defaultHybridPaymentForm,
   completeMilestoneRows,
   formPayoutCents,
   MAX_MILESTONES,
@@ -143,4 +145,22 @@ describe("milestone payment form", () => {
       /at least one/i,
     );
   });
+});
+
+it("keeps an empty flat payment distinct from an explicit zero", () => {
+  for (const flatAmount of ["", "0"]) {
+    const payment = buildCampaignPayment({
+      model: "flat_rate", flatAmount, notes: "", milestones: [], milestoneStructure: "cumulative",
+    });
+    expect(centsToInput(payment.flatRateCents)).toBe(flatAmount ? "$0" : "");
+  }
+});
+
+it("allows unfinished commission terms only in drafts", () => {
+  const input = {
+    model: "product_commission", flatAmount: "", notes: "", milestones: [],
+    milestoneStructure: "cumulative", hybrid: defaultHybridPaymentForm(),
+  } as const;
+  expect(() => buildCampaignPayment({ ...input, milestones: [] })).toThrow();
+  expect(buildCampaignPayment({ ...input, milestones: [], draft: true }).hybrid?.base?.enabled).toBe(false);
 });

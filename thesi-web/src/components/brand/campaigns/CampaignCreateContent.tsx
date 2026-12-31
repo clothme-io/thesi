@@ -1,5 +1,6 @@
 "use client";
 
+import { clampStartDate, oneMonthFromDateInputValue, todayDateInputValue } from "@/lib/brand-campaigns/date";
 import {CampaignProductSelection,campaignProducts,productSelections,productInput,type ProductSelection} from "./CampaignProductSelection";
 import { CreativeDirectionFields } from "./CreativeDirectionFields";
 import {
@@ -138,30 +139,6 @@ function toggleArrayItem<T>(items: T[], item: T): T[] {
   return items.includes(item)
     ? items.filter((value) => value !== item)
     : [...items, item];
-}
-
-function toLocalDateInputValue(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function todayDateInputValue(): string {
-  return toLocalDateInputValue(new Date());
-}
-
-function oneMonthFromDateInputValue(value: string): string {
-  const [year, month, day] = value.split("-").map(Number);
-  if (!year || !month || !day) return value;
-  const date = new Date(year, month - 1, day);
-  date.setMonth(date.getMonth() + 1);
-  return toLocalDateInputValue(date);
-}
-
-function clampStartDate(value: string): string {
-  const today = todayDateInputValue();
-  return value && value >= today ? value : today;
 }
 
 const defaultDates = () => {
@@ -342,6 +319,7 @@ export function CampaignCreateContent() {
     files: [],
     ...productInput(productCommission ? merchantProducts : []),
     payment: buildCampaignPayment({
+      draft: status === "draft",
       model: paymentModel,
       flatAmount,
       milestoneStructure,

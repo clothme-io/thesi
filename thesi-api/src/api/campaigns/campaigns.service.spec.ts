@@ -427,7 +427,8 @@ describe('CampaignsService', () => {
     expect(buildListingPayload(campaign, 'Brand').payment).toMatchObject({ structure: 'commission', hybrid: payment.hybrid, hybridFlatCents: 20000 });
     const updated = await service.updateDraft('brand-1', campaign.id, sampleCampaign({ payment: { ...payment, notes: 'Updated note' } }));
     expect(updated.payment.hybrid).toEqual(payment.hybrid);
-    await expect(service.payCreator('brand-1', campaign.id, { creatorUserId: 'creator-9' })).rejects.toThrow(/settlements are not available/);
+    invites.listCampaignInvites.mockResolvedValue([{creatorId: 'creator-9', status: 'accepted', acceptedCommission: true}]);
+    await expect(service.payCreator('brand-1', campaign.id, { creatorUserId: 'creator-9' })).rejects.toThrow(/commission settlement/);
     expect(stripe.chargeOffSession).not.toHaveBeenCalled();
     expect(stripe.createTransfer).not.toHaveBeenCalled();
     await expect(service.update('brand-1', campaign.id, sampleCampaign({ status: 'active', payment: { model: 'commission' } }))).rejects.toThrow(/payout event/i);
@@ -461,6 +462,16 @@ describe('CampaignsService', () => {
     await expect(service.list('brand-1')).resolves.toEqual({
       campaigns: [expect.objectContaining({ id: campaign.id })],
     });
+  });
+
+  it('uses a calendar month from the supplied start for a new draft', async () => {
+    repository.user = { id: 'brand-1', role: 'brand' };
+    const campaign = await service.saveDraft('brand-1', {
+      name: 'A',
+      startDate: '2028-01-31',
+      status: 'draft',
+    });
+    expect(campaign.endDate).toBe('2028-02-29');
   });
 
   it('saves and lists a name-only draft through the draft-only path', async () => {
@@ -1022,6 +1033,23 @@ describe('CampaignsService', () => {
     expect(stripe.chargeOffSession).not.toHaveBeenCalled();
   });
 
+  it('does not substitute current campaign pay when accepted terms are missing', async () => {
+    repository.user = { id: 'brand-1', role: 'brand' };
+    const campaign = await service.saveDraft('brand-1', sampleCampaign({
+      payment: { model: 'flat_rate', flatRateCents: 8000 },
+    }));
+    invites.listCampaignInvites.mockResolvedValue([{
+      id: 'invite-1', campaignId: campaign.id, creatorId: 'creator-9',
+      external: false, status: 'accepted',
+    }]);
+    repository.approvedContentSubmissions.add(`${campaign.id}:creator-9`);
+    await expect(service.payCreator('brand-1', campaign.id, {
+      creatorUserId: 'creator-9',
+    })).rejects.toThrow(/No payable amount/);
+    expect(stripe.chargeOffSession).not.toHaveBeenCalled();
+    expect(stripe.createTransfer).not.toHaveBeenCalled();
+  });
+
   it('charges the brand and transfers to a ready creator', async () => {
     repository.user = { id: 'brand-1', role: 'brand' };
     const campaign = await service.saveDraft(
@@ -1037,19 +1065,27 @@ describe('CampaignsService', () => {
         creatorId: 'creator-9',
         external: false,
         status: 'accepted',
+        acceptedPayoutCents: 4000,
       },
     ]);
     repository.approvedContentSubmissions.add(`${campaign.id}:creator-9`);
 
+    await expect(service.payCreator('brand-1', campaign.id, {
+      creatorUserId: 'creator-9', amountCents: 80000,
+    })).rejects.toThrow(/accepted campaign terms/);
+    expect(stripe.chargeOffSession).not.toHaveBeenCalled();
     const payout = await service.payCreator('brand-1', campaign.id, {
       creatorUserId: 'creator-9',
     });
 
     expect(payout.status).toBe('transferred');
-    expect(payout.amountCents).toBe(80_000);
+    expect(payout.amountCents).toBe(4000);
+    await service.payCreator('brand-1', campaign.id, { creatorUserId: 'creator-9' });
+    expect(stripe.createTransfer).toHaveBeenCalledTimes(1);
+    expect(stripe.chargeOffSession).toHaveBeenCalledTimes(1);
     expect(stripe.createTransfer).toHaveBeenCalledWith(
       expect.objectContaining({
-        amountCents: 80_000,
+        amountCents: 4000,
         destinationAccountId: 'acct_local_creator',
         sourceTransaction: 'ch_local_1',
       }),
@@ -1072,6 +1108,7 @@ describe('CampaignsService', () => {
         creatorId: 'creator-9',
         external: false,
         status: 'accepted',
+        acceptedPayoutCents: 4000,
       },
     ]);
 
@@ -1119,6 +1156,7 @@ describe('CampaignsService', () => {
         creatorId: 'creator-9',
         external: false,
         status: 'accepted',
+        acceptedPayoutCents: 4000,
       },
     ]);
     repository.approvedContentSubmissions.add(`${campaign.id}:creator-9`);
