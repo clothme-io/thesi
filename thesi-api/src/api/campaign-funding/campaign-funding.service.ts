@@ -19,7 +19,8 @@ import * as schema from 'src/dbConfig/drizzle/schema';
 import { workspaceContext } from '../brand-workspaces/workspace-context';
 import { BillingService } from '../billing/billing.service';
 import { ConnectService } from '../connect/connect.service';
-import { isAttributedCommissionPayment } from '../campaigns/commission-payment';
+import { isAppInstallPayment, isAttributedCommissionPayment } from '../campaigns/commission-payment';
+import type { UpsertCampaignDto } from '../campaigns/dto/campaign.dto';
 import { baseFundingPlan } from './funding-plan';
 import { FundingGateway } from './funding.gateway';
 type Db = NodePgDatabase<typeof schema>;
@@ -76,6 +77,27 @@ export class CampaignFundingService
       SELECT 1 FROM thesi.campaign_base_fund WHERE campaign_id=${campaignId}::uuid
     `);
     return result.rows.length > 0;
+  }
+
+  // Drafts can be incomplete. Set server-owned routing without requiring a deposit.
+  async configureDraft(input: UpsertCampaignDto, existing?: Pick<UpsertCampaignDto, 'payment'> & { id: string }) {
+    const affiliate = input.payment?.hybrid?.affiliate;
+    if (!affiliate || !isAttributedCommissionPayment(input.payment) ||
+        this.config.get('CAMPAIGN_FUNDING_ENABLED') !== true) return;
+    if (existing && await this.hasDepositRecord(existing.id)) {
+      const saved = existing.payment.hybrid?.affiliate;
+      if (!saved) throw new ConflictException('Review the funded campaign terms');
+      affiliate.fundingFlowVersion = saved.fundingFlowVersion;
+      affiliate.payoutHandler = saved.payoutHandler;
+      affiliate.fundingSource = saved.fundingSource;
+      affiliate.fundingTerms = saved.fundingTerms;
+      return;
+    }
+    if (this.config.get('THESI_REWARD_PAYOUTS_ENABLED') !== true) return;
+    affiliate.fundingFlowVersion = 1;
+    affiliate.payoutHandler = 'thesi';
+    affiliate.fundingSource = 'brand';
+    affiliate.fundingTerms = 'The brand pays approved rewards through Thesi using its saved card.';
   }
 
   async beforeSave(input: any, id?: string) {
@@ -194,7 +216,7 @@ export class CampaignFundingService
       throw new BadRequestException(
         'Commission-only campaigns require no deposit',
       );
-    if (!c.payment.promotedProduct?.productId)
+    if (!isAppInstallPayment(c.payment) && !c.payment.promotedProduct?.productId)
       throw new BadRequestException(
         'Select and save the promoted product before funding its campaign',
       );
@@ -233,6 +255,7 @@ export class CampaignFundingService
         );
         if (
           current.status !== 'draft' ||
+          (!isAppInstallPayment(current.payment) && !current.payment.promotedProduct?.productId) ||
           latest.depositCents !== plan.depositCents ||
           latest.slots !== plan.slots ||
           latest.baseCents !== plan.baseCents

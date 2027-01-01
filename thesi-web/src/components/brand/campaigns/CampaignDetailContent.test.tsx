@@ -273,10 +273,10 @@ describe("CampaignDetailContent lifecycle buttons", () => {
     });
   });
 
-  it("publishes a draft campaign to the marketplace", async () => {
+  it.each([false, true])("preserves draft marketplace visibility (%s) when publishing", async (postToMarketplace) => {
     activeCampaign = buildCampaign({
       status: "draft",
-      postToMarketplace: false,
+      postToMarketplace,
     });
     const { CampaignDetailContent } = await import("./CampaignDetailContent");
     const user = userEvent.setup();
@@ -289,7 +289,7 @@ describe("CampaignDetailContent lifecycle buttons", () => {
         "campaign-1",
         expect.objectContaining({
           status: "active",
-          postToMarketplace: true,
+          postToMarketplace,
         }),
       );
     });
@@ -298,7 +298,7 @@ describe("CampaignDetailContent lifecycle buttons", () => {
   it("publishes a draft campaign with hybrid payment components", async () => {
     activeCampaign = buildCampaign({
       status: "draft",
-      postToMarketplace: false,
+      postToMarketplace: true,
       payment: {
         model: "hybrid",
         flatRateCents: 4000,
@@ -414,6 +414,7 @@ describe("CampaignDetailContent lifecycle buttons", () => {
     const user = userEvent.setup();
     render(<CampaignDetailContent />);
 
+    expect(screen.queryByRole("button", { name: "Mark complete" })).toBeNull();
     const publishButton = await screen.findByRole("button", {
       name: "Fund before publish",
     });

@@ -57,6 +57,17 @@ describe('Merchant campaign products', () => {
       } as Response);
   });
   afterEach(() => fetcher.mockRestore());
+
+  it('publishes an install campaign with rules without querying the product catalog', async () => {
+    const install = input({
+      status: 'active',
+      merchantProducts: [],
+      payment: { model: 'app_install', hybrid: { affiliate: { commissionType: 'fixed_amount_per_install' } } },
+    });
+    await service.prepare('owner', install);
+    expect(install.payment.hybrid?.affiliate?.rules).toBeDefined();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
   it('does not read the link database when disabled', async () => {
     enabled = false;
     expect(await service.list('owner')).toMatchObject({ enabled: false });
@@ -261,6 +272,7 @@ describe('Multi-product agreements', () => {
       );
   });
   afterEach(() => fetcher.mockRestore());
+
   it('records trusted prices and selected variants for each product', async () => {
     const dto = input();
     await run(() => service.prepare('owner', dto));

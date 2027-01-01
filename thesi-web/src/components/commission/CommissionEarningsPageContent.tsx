@@ -285,7 +285,7 @@ export function CommissionEarningsPageContent() {
               ) : (
                 (report.installTotals ?? []).map((total) => (
                   <p key={total.currency}>
-                    {total.installEvents} installs · under review{" "}
+                    {total.installEvents} {Number(total.installEvents) === 1 ? "install" : "installs"} · under review{" "}
                     <strong>{money(total.underReviewCents, total.currency)}</strong> · held{" "}
                     <strong>{money(total.heldCents, total.currency)}</strong>
                   </p>

@@ -236,6 +236,7 @@ export class CampaignsService {
       status: 'draft',
       postToMarketplace: dto.postToMarketplace ?? false,
     });
+    await this.funding?.configureDraft(input);
     if (input.merchantProductId || input.merchantProducts?.length) {
       await this.products?.prepare(userId, input);
     }
@@ -262,10 +263,21 @@ export class CampaignsService {
     this.assertPublishReady(dto, existing);
     const input = this.normalizeCampaignInput(dto, existing);
     if (input.payment.hybrid?.affiliate?.fundingFlowVersion === 1 && existing.payment.hybrid?.affiliate?.fundingFlowVersion !== 1 && (existing.status !== 'draft' || await this.campaigns.countAcceptedCreators(campaignId) > 0)) throw new BadRequestException('Existing published or accepted terms cannot switch funding flow. Create a new campaign.');
+    // Older clients may omit routing when pausing a campaign. Keep its accepted terms.
+    const prior = existing.payment.hybrid?.affiliate;
+    const next = input.payment.hybrid?.affiliate;
+    if (existing.status !== 'draft' && prior?.payoutHandler === 'thesi' &&
+        next && !next.payoutHandler && isAttributedCommissionPayment(input.payment)) {
+      next.payoutHandler = prior.payoutHandler;
+      next.fundingFlowVersion = prior.fundingFlowVersion;
+      next.fundingSource = prior.fundingSource;
+      next.fundingTerms = prior.fundingTerms;
+    }
     if(existing.status!=='draft' && existing.payment.hybrid?.affiliate?.payoutHandler!==input.payment.hybrid?.affiliate?.payoutHandler &&
       [existing.payment.hybrid?.affiliate?.payoutHandler,input.payment.hybrid?.affiliate?.payoutHandler].includes('thesi')){
       throw new BadRequestException('Duplicate this campaign to change its payment arrangement.');
     }
+    if (existing.status === 'draft') await this.funding?.configureDraft(input, existing);
     const funded = await this.funding?.beforeSave(input,campaignId);
     await this.products?.prepare(userId, input, existing, !!funded);
     if (isPublishedCampaignStatus(input.status)) {
@@ -345,6 +357,7 @@ export class CampaignsService {
       },
       existing,
     );
+    await this.funding?.configureDraft(input, existing);
     // Draft writes skip launch validation, but selected catalog data is server-owned.
     if (input.merchantProductId || input.merchantProducts?.length ||
         existing.payment.promotedProduct || existing.payment.promotedProducts?.length) {

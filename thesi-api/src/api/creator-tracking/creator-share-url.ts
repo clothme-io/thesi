@@ -1,6 +1,5 @@
 const CODE = /^[A-Za-z0-9_-]{43}$/;
 const PRODUCT = /^[a-zA-Z0-9_-]{1,200}$/;
-const CLOTHME = 'https://clothme.io';
 
 export function creatorShareUrl(
   input: {
@@ -22,11 +21,15 @@ export function creatorShareUrl(
     : input.productId && PRODUCT.test(input.productId)
       ? `clothme://product/${input.productId}?c=${code}`
       : `clothme://${campaignPath}`;
+  const isDev = /^https:\/\/dv-app\.get-thesi\.com\/?$/.test(String(env.get('THESI_WEB_URL')));
+  const origin = isDev ? 'https://dv-app.clothme.io' : 'https://clothme.io';
   const desktop = input.install
-    ? `${CLOTHME}/${campaignPath}`
+    ? `${origin}/${campaignPath}`
     : input.productId && PRODUCT.test(input.productId)
-      ? `${CLOTHME}/product/${input.productId}?c=${code}`
-      : `${CLOTHME}/${campaignPath}`;
+      ? `${origin}/product/${input.productId}?c=${code}`
+      : `${origin}/${campaignPath}`;
+  // The shared Airbridge app opens live stores. Keep dev links on dev.
+  if (isDev) return desktop;
   return airbridgeUrl(deeplink, desktop, env) ?? desktop;
 }
 

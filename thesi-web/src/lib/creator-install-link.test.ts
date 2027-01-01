@@ -4,6 +4,11 @@ describe('ClothME creator share URLs',()=>{
   const code='a'.repeat(43);
   const productId='p1';
   const env={CLOTHME_DEFERRED_LINKS_ENABLED:'true',CLOTHME_AIRBRIDGE_APP_NAME:'clothme',CLOTHME_AIRBRIDGE_CHANNEL:'creator'};
+  it('keeps dev redirects on the dev web client',()=>{
+    const dev={...env,NEXT_PUBLIC_API_URL:'https://dv.get-thesi.com'};
+    expect(clothmeInstallLink(code,dev)).toBe(`https://dv-app.clothme.io/creator-campaign/${code}`);
+    expect(clothmeProductLink(productId,code,dev)).toBe(`https://dv-app.clothme.io/product/p1?c=${code}`);
+  });
   it('attaches the creator to the product URI',()=>{
     expect(clothmeProductLink(productId,code,{})).toBe(`https://clothme.io/product/${productId}?c=${code}`);
     expect(clothmeInstallLink(code,{})).toBe(`https://clothme.io/creator-campaign/${code}`);

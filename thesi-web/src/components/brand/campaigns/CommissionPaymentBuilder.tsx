@@ -55,8 +55,7 @@ export function CommissionPaymentBuilder({
               />
             </label>
             <p className="workspace-hint">
-              ClothME releases this base payment after you accept the creator’s
-              work.
+              The base payment is released after you accept the creator’s work.
             </p>
           </>
         )}
@@ -210,11 +209,11 @@ export function CommissionPaymentBuilder({
       <p className="workspace-hint">
         {value.commissionPayoutHandler === "thesi"?<>Test mode · The brand pays approved rewards through Thesi using its saved card. {baseCents>0?"Prepay the base for each creator slot before launch.": "No base deposit is required."}</>:<>
         {baseCents > 0
-          ? `Base deposit before launch: ${Number(creatorCapacity) > 0 ? new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format((baseCents * Number(creatorCapacity)) / 100) : "set creator slots"}. Base per creator × creator slots. ClothME holds the deposit, releases each creator’s base after your acceptance of their work, and returns unused slot funds when you close the campaign.`
+          ? `Base deposit before launch: ${Number(creatorCapacity) > 0 ? new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format((baseCents * Number(creatorCapacity)) / 100) : "set creator slots"}. Base per creator × creator slots. Thesi releases each creator’s base after you accept their work and returns unused slot funds when you close the campaign.`
           : install
             ? "No deposit is required. Selected conversions are recorded as estimates for review."
             : "No deposit is required. Qualifying sales fund creator commission."}{" "}
-        ClothME handles payouts.
+        ClothME handles conversion or sale rewards.
         {install
           ? " This campaign does not collect a prepaid install pool. Opening the link only attributes the new user; payouts are not auto-paid."
           : " Sale payouts are funded from sales."}</>}

@@ -132,8 +132,9 @@ export function CreatorPayoutsSection() {
     <section className="workspace-section">
       <h3>Payouts</h3>
       <p className="workspace-hint" style={{ marginTop: 0 }}>
-        Stripe Express payouts are coming soon. You can still track invoices and
-        payment status in CRM while payout rails are offline.
+        {PAYOUTS_COMING_SOON
+          ? "You can track invoices and payment status in CRM while payout setup is unavailable."
+          : "Manage your payout details with Stripe Express. View bank payouts in Commission earnings."}
       </p>
 
       {error ? (
@@ -144,14 +145,14 @@ export function CreatorPayoutsSection() {
 
       <div className="brand-billing-plan" style={{ marginTop: 12 }}>
         <div>
-          <strong>{CONNECT_STATUS_LABELS[status.status]}</strong>
+          <strong>{PAYOUTS_COMING_SOON ? "Payout setup unavailable" : CONNECT_STATUS_LABELS[status.status]}</strong>
           <p className="workspace-hint" style={{ margin: "4px 0 0" }}>
             {PAYOUTS_COMING_SOON
               ? "Payout setup is not live yet; no bank account setup is required for this release."
               : status.readyForPayouts
               ? "Payouts enabled on your Stripe Express account."
               : status.status === "unavailable"
-                ? "Set STRIPE_SECRET_KEY on thesi-api to enable Connect."
+                ? "Payout setup is temporarily unavailable. Please try again later."
                 : status.status === "pending"
                   ? "Finish Stripe onboarding to enable payouts."
                   : "Start Stripe Connect to add your payout details."}

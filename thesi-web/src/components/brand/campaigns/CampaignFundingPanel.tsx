@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { getStripe } from "@/lib/stripe/stripe-client";
 import { useAuth } from "@/context/AuthProvider";
 import {useWorkspacePermissions} from '@/context/WorkspacePermissions';
+import { isAppInstallPayment } from "@/lib/brand-campaigns/commission";
 import type { BrandCampaign } from "@/lib/brand-campaigns/types";
 export type CampaignFundingStatus = {
   canRecover?: boolean;
@@ -66,6 +67,7 @@ export function CampaignFundingPanel({
       onStatusChange?.(next);
       setError("");
     } catch (e) {
+      setData(null);
       onStatusChange?.(null);
       setError(
         e instanceof Error ? e.message : "Could not load campaign funds",
@@ -74,7 +76,7 @@ export function CampaignFundingPanel({
   }, [authenticatedRequest, campaign.id,canManageFunds,onStatusChange]);
   useEffect(() => {
     void load();
-  }, [load, campaign.status]);
+  }, [load, campaign.status, campaign.creatorCapacity, campaign.payment.hybrid?.base?.amountCents, campaign.payment.hybrid?.base?.enabled]);
   const awaitingProvider = data?.operations.some((operation) =>
     ["pending", "processing", "provider_pending"].includes(operation.state),
   );
@@ -148,7 +150,7 @@ export function CampaignFundingPanel({
     <section className="workspace-section" style={{ marginBottom: 24 }}>
       <h3>Campaign funding</h3>
       <p className="workspace-hint">
-        {campaign.payment.hybrid?.affiliate?.payoutHandler==="thesi"?"The brand pays approved rewards with its saved Thesi card.":"Qualifying sales fund commission."}{" "}
+        {campaign.payment.hybrid?.affiliate?.payoutHandler==="thesi"?"The brand pays approved rewards with its saved Thesi card.": isAppInstallPayment(campaign.payment) ? "Selected app conversions are reviewed separately from the base payment." : "Qualifying sales fund commission."}{" "}
         {campaign.payment.hybrid?.base?.enabled
           ? "The brand prepays the base for each creator slot. The platform holds it and releases each creator’s base after you accept their work. Closing the campaign returns unused slot funds; unresolved creator obligations remain held."
           : "No base payment is included, so no deposit is required."}

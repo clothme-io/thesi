@@ -68,8 +68,7 @@ export function CreatorLinksPageContent() {
         <div>
           <h1>Creator links</h1>
           <span className="workspace-subtitle">
-            ClothME product links for campaigns you accepted. Each product has
-            its own copyable link.
+            Copy your app or product links for campaigns you accepted.
           </span>
         </div>
       </header>

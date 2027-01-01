@@ -279,6 +279,7 @@ export class CampaignProductsService {
         );
       if (
         affiliate.rules &&
+        isProductCommissionPayment(input.payment) &&
         input.status === 'active' &&
         !(
           input.merchantProducts?.length ||
@@ -309,7 +310,7 @@ export class CampaignProductsService {
       input.merchantProductId === undefined
         ? previous?.productId
         : input.merchantProductId;
-    if (preserveDraftSnapshot && requested !== previous?.productId)
+    if (preserveDraftSnapshot && (requested ?? null) !== (previous?.productId ?? null))
       throw new BadRequestException('The funded campaign product is locked');
     if (existing && existing.status !== 'draft') {
       if (

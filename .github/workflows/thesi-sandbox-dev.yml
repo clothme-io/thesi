@@ -42,7 +42,7 @@ jobs:
           res = conn.getresponse()
           assert res.status == 200 and json.load(res)['id'] == platform
           data.update(STRIPE_PLATFORM_ACCOUNT_ID=platform, THESI_STRIPE_ACCOUNT_ID=platform,
-                      CLOTHME_STRIPE_ACCOUNT_ID=excluded)
+                      CLOTHME_STRIPE_ACCOUNT_ID=excluded, THESI_REWARD_PAYOUTS_ENABLED="true")
           patch = json.dumps({'data':{k:base64.b64encode(v.encode()).decode() for k,v in data.items()}})
           result = subprocess.run(['kubectl','-n','apps','patch','secret','thesi-api-secrets',
               '--type=merge','--patch-file=/dev/stdin'],input=patch,text=True,capture_output=True)

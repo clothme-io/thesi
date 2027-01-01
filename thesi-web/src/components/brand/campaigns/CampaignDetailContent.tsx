@@ -454,16 +454,18 @@ export function CampaignDetailContent() {
   const usesCampaignFunding =
     campaign.payment.hybrid?.affiliate?.fundingFlowVersion === 1;
   const fundingRequiresDeposit =
-    usesCampaignFunding && (fundingStatus?.plan.depositCents ?? 0) > 0;
+    usesCampaignFunding && Boolean(campaign.payment.hybrid?.base?.enabled);
   const publishBlockedByFunding =
     canPublish &&
     campaign.status === "draft" &&
     fundingRequiresDeposit &&
-    fundingStatus?.fund?.state !== "funded";
+    (fundingStatus?.fund?.state !== "funded" ||
+      fundingStatus.plan.baseCents !== campaign.payment.hybrid?.base?.amountCents ||
+      fundingStatus.plan.slots !== campaign.creatorCapacity);
   const canResume = campaign.status === "paused";
   const canPause = campaign.status === "active" && !hasAcceptedPublishedCurrent;
   const canComplete =
-    (campaign.status === "draft" && campaign.payment.hybrid?.affiliate?.fundingFlowVersion === 1) ||
+    (campaign.status === "draft" && fundingStatus?.fund?.state === "funded") ||
     (campaign.status === "active" && (!hasAcceptedPublishedCurrent || campaign.payment.hybrid?.affiliate?.fundingFlowVersion === 1)) ||
     campaign.status === "paused";
   const canUnpublish =
@@ -526,7 +528,7 @@ export function CampaignDetailContent() {
               onClick={() =>
                 void applyLifecycle({
                   status: "active",
-                  postToMarketplace: true,
+                  ...(isDraft ? {} : { postToMarketplace: true }),
                 })
               }
             >
@@ -603,7 +605,7 @@ export function CampaignDetailContent() {
         )}
         {publishBlockedByFunding && (
           <p className="workspace-hint" style={{ marginBottom: 16 }} role="status">
-            Fund the base deposit before publishing this campaign to the marketplace.
+            Fund the base deposit before publishing this campaign.
           </p>
         )}
         {(lifecycleError || error) && (

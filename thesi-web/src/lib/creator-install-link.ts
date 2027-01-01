@@ -43,6 +43,10 @@ function wrap(
   desktop: string,
   env: Record<string, string | undefined>,
 ): string {
+  const api = env.THESI_API_URL || env.BACKEND_API_URL || env.NEXT_PUBLIC_API_URL;
+  if (api && /^https:\/\/dv\.get-thesi\.com(\/v1)?\/?$/.test(api)) {
+    return desktop.replace(CLOTHME, 'https://dv-app.clothme.io');
+  }
   if (env.CLOTHME_DEFERRED_LINKS_ENABLED !== 'true') return desktop;
   const app = env.CLOTHME_AIRBRIDGE_APP_NAME;
   const channel = env.CLOTHME_AIRBRIDGE_CHANNEL;
