@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { CreatorLinksPageContent } from "./CreatorLinksPageContent";
 
@@ -80,4 +80,8 @@ it("shows a copiable link for each product under the same campaign", async () =>
   expect(screen.getByLabelText("Promote link for Linen pants")).toHaveValue(
     "https://thesi.test/r/" + "c".repeat(43),
   );
+  request.mockResolvedValue({ items: [] });
+  fireEvent.click(screen.getByRole("button", { name: "Submit content for review" }));
+  expect(request.mock.calls.at(-1)?.[0]).toBe("/api/campaigns/summer/submissions");
+  expect(await screen.findByText(/No drafts/i)).toBeTruthy();
 });

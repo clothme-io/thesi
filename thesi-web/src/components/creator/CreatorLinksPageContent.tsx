@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { CampaignContentReview } from "@/components/brand/campaigns/CampaignContentReview";
 import { useAuth } from "@/context/AuthProvider";
 import { CreatorTrackingLink } from "@/components/brand/campaigns/CreatorTrackingLink";
 
@@ -40,6 +41,7 @@ export function CreatorLinksPageContent() {
   const [campaigns, setCampaigns] = useState<CreatorLinkRow[] | null>(null);
   const [enabled, setEnabled] = useState(true);
   const [error, setError] = useState("");
+  const [reviewId, setReviewId] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -110,6 +112,17 @@ export function CreatorLinksPageContent() {
                   initialUrl={link.url ?? undefined}
                 />
               ))}
+              <button
+                type="button"
+                className="crm-btn-secondary"
+                aria-expanded={reviewId === campaign.campaignId}
+                onClick={() => setReviewId(reviewId === campaign.campaignId ? null : campaign.campaignId)}
+              >
+                {reviewId === campaign.campaignId ? "Hide submissions" : "Submit content for review"}
+              </button>
+              {reviewId === campaign.campaignId && (
+                <CampaignContentReview campaignId={campaign.campaignId} canSubmit />
+              )}
             </section>
           ))
         )}
